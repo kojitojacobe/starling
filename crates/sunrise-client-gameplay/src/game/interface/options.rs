@@ -938,15 +938,11 @@ impl crate::game::ClientGame<'_> {
                 s.sunrise.upscaling.ratio(),
                 s.sunrise.upscaling_sharpness as f32 / 100.0,
             );
-            // Starling: only as offered here, never FSR 3.1 on Android, where turning it on
-            // crashed phones (promised 23/11).
-            use sunrise_client::graphics::FrameGeneration;
-            let made = s.sunrise.frame_generation;
-            r.set_frame_generation(if FrameGeneration::offered().contains(&made) {
-                made
-            } else {
-                FrameGeneration::Off
-            });
+            // Starling: never on Android, where turning it on crashed phones (promised 23/11).
+            r.set_frame_generation(
+                !cfg!(target_os = "android")
+                    && s.sunrise.frame_generation != sunrise_client::graphics::FrameGeneration::Off,
+            );
             r.set_hdr_lighting(s.sunrise.hdr_lighting);
             // Where it is offered (`Renderer::gpu_culling_offer`); unchanged, it does nothing.
             // Auto has it on while its measurements say so (`GpuCullingAuto`), and starts over

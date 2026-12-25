@@ -45,8 +45,6 @@ pub enum FrameGenerationMode {
     Off,
     /// AMD FidelityFX Super Resolution 3.1 frame interpolation.
     Fsr31,
-    /// The camera's movement alone, from the depth.
-    Depth,
 }
 
 /// GPU terrain culling mode.

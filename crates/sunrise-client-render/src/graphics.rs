@@ -395,50 +395,19 @@ pub enum FrameGeneration {
     Off,
     /// AMD FidelityFX Super Resolution 3.1's frame interpolation, ported to WGSL.
     Fsr31,
-    /// Starling: the camera's movement alone, from the depth: one light pass, made for phones.
-    Depth,
 }
-
-/// Starling: whether this build offers frame generation on Android (`offer_frame_generation`).
-static ANDROID_FRAME_GENERATION: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Offers frame generation on Android too, by depth only, for a test build: FSR 3.1's crashed
-/// phones there (promised 23/11).
-pub fn offer_frame_generation() {
-    ANDROID_FRAME_GENERATION.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
 impl FrameGeneration {
-    pub const ALL: [FrameGeneration; 3] = [
-        FrameGeneration::Off,
-        FrameGeneration::Fsr31,
-        FrameGeneration::Depth,
-    ];
-
-    /// The choices here; a single one is no choice.
-    pub fn offered() -> &'static [FrameGeneration] {
-        if !cfg!(target_os = "android") {
-            &Self::ALL
-        } else if ANDROID_FRAME_GENERATION.load(std::sync::atomic::Ordering::Relaxed) {
-            &[FrameGeneration::Off, FrameGeneration::Depth]
-        } else {
-            &[FrameGeneration::Off]
-        }
-    }
-
+    pub const ALL: [FrameGeneration; 2] = [FrameGeneration::Off, FrameGeneration::Fsr31];
     pub fn name(self) -> &'static str {
         match self {
             FrameGeneration::Off => "off",
             FrameGeneration::Fsr31 => "fsr3.1",
-            FrameGeneration::Depth => "depth",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             FrameGeneration::Off => "Off",
             FrameGeneration::Fsr31 => "FSR 3.1",
-            FrameGeneration::Depth => "Depth",
         }
     }
     fn parse(s: &str) -> Self {
@@ -1293,9 +1262,6 @@ impl Graphics {
                         .filter(|q| SCREENSHOT_QUALITIES.contains(q))
                         .unwrap_or(1)
                 }
-                // Starling: on a phone it starts off each time, so one that crashes with it on
-                // still starts.
-                "frameGeneration" if cfg!(target_os = "android") => {}
                 "frameGeneration" => g.frame_generation = FrameGeneration::parse(value),
                 "hdr" => g.hdr = HdrMode::parse(value, g.hdr),
                 "hdrLighting" => g.hdr_lighting = flag(g.hdr_lighting),

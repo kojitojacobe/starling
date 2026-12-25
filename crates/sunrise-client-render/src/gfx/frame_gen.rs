@@ -12,9 +12,6 @@
 //! own passes, the tone curve, the HUD's layer and `Hdr::present`, as the real frame's
 //! does (`Renderer::draw_generated`).
 
-mod depth_warp;
-#[cfg(test)]
-mod depth_warp_tests;
 #[cfg(test)]
 mod hdr_tests;
 mod interpolation;
@@ -55,10 +52,6 @@ fn debug() -> Option<&'static str> {
 
 pub struct FrameGen {
     pub on: bool,
-    /// Starling: the made frame comes from the depth and the camera alone (`depth_warp`), not
-    /// from FSR 3.1.
-    by_depth: bool,
-    warp: Option<depth_warp::DepthWarp>,
     /// The present thread failed to show a frame (or died): until the renderer has
     /// acquired a frame itself, the normal path runs and handles the surface.
     pub paused: bool,
@@ -124,8 +117,6 @@ impl FrameGen {
     pub fn new() -> Self {
         Self {
             on: false,
-            by_depth: false,
-            warp: None,
             paused: false,
             refused: false,
             gpu: None,
@@ -164,18 +155,6 @@ impl FrameGen {
         }
         if let Some(gpu) = &mut self.gpu {
             gpu.reset = true;
-        }
-        if let Some(warp) = &mut self.warp {
-            warp.reset();
-        }
-    }
-
-    /// Makes frames by depth, or as FSR 3.1 does; what the other way kept on the GPU goes.
-    pub fn set_by_depth(&mut self, by_depth: bool) {
-        if self.by_depth != by_depth {
-            self.stop();
-            self.by_depth = by_depth;
-            (self.gpu, self.warp, self.motion) = (None, None, None);
         }
     }
 
@@ -225,9 +204,6 @@ impl FrameGen {
         spans: &[(u32, u64)],
         camera: DVec3,
     ) {
-        if self.by_depth {
-            return;
-        }
         self.motion
             .get_or_insert_with(|| motion::ObjectMotion::new(device, Some(atlas.clone()), false))
             .track(entities, spans, camera);
@@ -237,10 +213,7 @@ impl FrameGen {
     /// (relative to `camera`); `None` on the first frame.
     pub fn camera_motion(&mut self, view_proj: Mat4, camera: DVec3) -> Option<Mat4> {
         let current = view_proj.as_dmat4();
-        let previous = self
-            .previous
-            .replace((current, camera))
-            .filter(|(_, last)| !self.by_depth || last.distance(camera) < depth_warp::JUMP);
+        let previous = self.previous.replace((current, camera));
         previous.map(|(p, pc)| super::world_post::reprojection(p, pc, current, camera).as_mat4())
     }
 
@@ -298,14 +271,6 @@ impl FrameGen {
         format: wgpu::TextureFormat,
     ) -> wgpu::TextureView {
         let size = [config.width, config.height];
-        if self.by_depth {
-            let warp = (self.warp.take())
-                .filter(|w| w.size == size && w.format == format)
-                .unwrap_or_else(|| {
-                    depth_warp::DepthWarp::new(device, size, format, |v| post.bind(device, v))
-                });
-            return self.warp.insert(warp).world().clone();
-        }
         if self
             .gpu
             .as_ref()
@@ -354,10 +319,6 @@ impl FrameGen {
         screen: &wgpu::TextureView,
         made: bool,
     ) {
-        if let Some(warp) = &self.warp {
-            post.finish_with(encoder, screen, warp.copies_world(), None);
-            return;
-        }
         let gpu = self.gpu.as_ref().expect("world() ran this frame");
         let group = if made {
             &gpu.output_group
@@ -370,8 +331,6 @@ impl FrameGen {
     /// Draw the made frame's world onto `generated`. `peak`: on the float frame, the
     /// display's peak in paper whites (`OpticalFlow::dispatch`). Returns false when there is
     /// no made frame (the first after a reset): `generated` then holds this frame's world.
-    ///
-    /// By depth, `show_world` still shows this frame's world after it.
     #[allow(clippy::too_many_arguments)]
     pub fn generate(
         &mut self,
@@ -382,11 +341,7 @@ impl FrameGen {
         generated: &wgpu::TextureView,
         camera: &Camera,
         peak: Option<f32>,
-        timing: Option<&mut super::pack_timing::PassTiming>,
     ) -> bool {
-        if let Some(warp) = &mut self.warp {
-            return warp.draw(device, queue, encoder, generated, camera, timing);
-        }
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
         let reset = gpu.reset || camera.reproject.is_none();
         let reproject = camera.reproject.unwrap_or(Mat4::IDENTITY);
@@ -540,7 +495,6 @@ impl super::Renderer {
             made_onto.0,
             camera,
             peak,
-            self.own_timing.as_mut(),
         );
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
         if made || peak.is_some() && generated_only() {
@@ -553,9 +507,6 @@ impl super::Renderer {
             let debug = made && generated_only();
             self.frame_gen
                 .show_world(encoder, &self.world_post, view_target, debug);
-        }
-        if let Some(warp) = &mut self.frame_gen.warp {
-            warp.next();
         }
         made
     }
