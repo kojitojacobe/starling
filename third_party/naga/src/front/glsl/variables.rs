@@ -458,6 +458,11 @@ impl Frontend {
         }: VarDeclaration,
     ) -> Result<GlobalOrConstant> {
         let storage = qualifiers.storage.0;
+        let memory_decorations = if qualifiers.relaxed() {
+            crate::MemoryDecorations::RELAXED
+        } else {
+            crate::MemoryDecorations::empty()
+        };
         let (ret, lookup) = match storage {
             StorageQualifier::Input | StorageQualifier::Output => {
                 let input = storage == StorageQualifier::Input;
@@ -477,7 +482,7 @@ impl Frontend {
                         binding: None,
                         ty,
                         init,
-                        memory_decorations: crate::MemoryDecorations::empty(),
+                        memory_decorations,
                     },
                     meta,
                 );
@@ -691,7 +696,7 @@ impl Frontend {
                         binding,
                         ty,
                         init,
-                        memory_decorations: crate::MemoryDecorations::empty(),
+                        memory_decorations,
                     },
                     meta,
                 );
@@ -760,6 +765,7 @@ impl Frontend {
                         name: decl.name.clone(),
                         ty: decl.ty,
                         init: decl.init,
+                        relaxed: decl.qualifiers.relaxed(),
                     },
                     decl.meta,
                 );

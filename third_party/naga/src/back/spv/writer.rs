@@ -1600,6 +1600,8 @@ impl Writer {
             expression_constness: super::ExpressionConstnessTracker::from_arena(
                 &ir_function.expressions,
             ),
+            relaxed: super::relaxed::expressions(ir_module, ir_function),
+            relaxed_ids: Default::default(),
             ray_query_tracker_expr: crate::FastHashMap::default(),
         };
 
@@ -1615,6 +1617,9 @@ impl Writer {
 
         for (handle, variable) in ir_function.local_variables.iter() {
             let id = context.gen_id();
+            if super::relaxed::local(ir_module, variable) {
+                context.writer.decorate(id, spirv::Decoration::RelaxedPrecision, &[]);
+            }
 
             if context.writer.flags.contains(WriterFlags::DEBUG) {
                 if let Some(ref name) = variable.name {
@@ -3431,6 +3436,10 @@ impl Writer {
             .contains(crate::MemoryDecorations::VOLATILE)
         {
             self.decorate(id, Decoration::Volatile, &[]);
+        }
+
+        if super::relaxed::global(ir_module, global_variable) {
+            self.decorate(id, Decoration::RelaxedPrecision, &[]);
         }
 
         if self.flags.contains(WriterFlags::DEBUG) {

@@ -247,6 +247,7 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
                             name: None,
                             ty,
                             init: None,
+                            relaxed: false,
                         },
                         crate::Span::default(),
                     );

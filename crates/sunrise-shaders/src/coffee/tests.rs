@@ -170,3 +170,66 @@ fn a_pack_with_a_wrong_file_is_refused_with_why() {
     assert!(two(&round("a", "b"), &round("b", "a")).contains("lead back"));
     assert!(one(&round("a", "gone")).contains("missing"));
 }
+
+/// `mediump` reaches the GPU's code, on what it touches alone, and only from a `.coffee`.
+#[test]
+fn half_precision_is_followed_in_a_coffee_pack_alone() {
+    // The ids decorated `RelaxedPrecision`, by the operation that makes them.
+    fn relaxed(pack: &Pack) -> Vec<u16> {
+        let post = load(pack);
+        let program = post.programs[0].program.as_ref().unwrap();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&program.fragment)
+        .unwrap();
+        let options = naga::back::spv::Options::default();
+        let words = naga::back::spv::write_vec(&program.fragment, &info, &options, None).unwrap();
+        let (mut ids, mut made, mut at) = (Vec::new(), Vec::new(), 5);
+        while at < words.len() {
+            let (op, size) = (words[at] as u16, (words[at] >> 16) as usize);
+            // OpDecorate <id> RelaxedPrecision
+            if op == 71 && words[at + 2] == 0 {
+                ids.push(words[at + 1]);
+            }
+            // OpVariable, OpLoad, OpFAdd, OpFMul, OpVectorTimesScalar: type, then id.
+            if [59, 61, 129, 133, 142].contains(&op) && ids.contains(&words[at + 2]) {
+                made.push(op);
+            }
+            at += size;
+        }
+        assert_eq!(made.len(), ids.len(), "{ids:?}");
+        made
+    }
+    let fragment = |precision: &str| {
+        format!(
+            "#version 120\nuniform sampler2D colortex0;\nvarying vec2 uv;\nvoid main() {{\n\
+             {precision} vec4 color = texture2D(colortex0, uv * 2.0);\n\
+             color = color * color + vec4(1.0);\n\
+             gl_FragData[0] = color; }}\n"
+        )
+    };
+    let coffee = |precision: &str| {
+        let composite = composite("composite", &fragment(precision), "");
+        open(&[
+            ("coffee.json", MANIFEST.as_bytes()),
+            ("materials/composite.material.moka", &composite),
+        ])
+        .unwrap()
+    };
+    // The variable, its three loads, the product and the sum; not `uv * 2.0`.
+    let mut half = relaxed(&coffee("mediump"));
+    half.sort_unstable();
+    assert_eq!(half, [59, 61, 61, 61, 129, 133]);
+    assert!(relaxed(&coffee("highp")).is_empty());
+    let classic = Pack::from_zip_bytes(
+        "classic.zip",
+        zip(&[
+            ("shaders/composite.vsh", VERTEX),
+            ("shaders/composite.fsh", &fragment("mediump")),
+        ]),
+    )
+    .unwrap();
+    assert!(relaxed(&classic).is_empty());
+}

@@ -1013,6 +1013,7 @@ impl Frontend {
                     name: None,
                     ty,
                     init: None,
+                    relaxed: false,
                 },
                 Span::default(),
             );

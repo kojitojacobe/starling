@@ -105,6 +105,7 @@ mod instructions;
 mod layout;
 mod mesh_shader;
 mod ray;
+mod relaxed;
 mod reclaimable;
 mod selection;
 mod subgroup;
@@ -850,6 +851,11 @@ struct BlockContext<'w> {
     expression_constness: ExpressionConstnessTracker,
 
     force_loop_bounding: bool,
+
+    /// Starling: the expressions a half's precision is enough for ([`relaxed::expressions`]), and
+    /// the ids decorated so.
+    relaxed: crate::arena::HandleSet<crate::Expression>,
+    relaxed_ids: crate::FastHashSet<Word>,
 
     /// Hash from an expression whose type is a ray query / pointer to a ray query to its tracker.
     /// Note: this is sparse, so can't be a handle vec

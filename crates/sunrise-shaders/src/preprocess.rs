@@ -271,6 +271,15 @@ pub fn preprocess(pack: &Pack, path: &str, macros: &Macros) -> Preprocessed {
             message: "`#if` without `#endif`: read to the end of the file".into(),
         });
     }
+    // Starling: `mediump` does nothing on a PC, so a pack written there may have one where it hurts.
+    // A `.coffee` is made for phones and means it.
+    if !pack.means_precision() {
+        for word in ["mediump", "lowp"] {
+            if run.code.contains(word) {
+                run.code = run.code.replace(word, "highp");
+            }
+        }
+    }
     Preprocessed {
         code: run.code,
         lines: run.lines,

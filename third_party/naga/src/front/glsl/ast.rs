@@ -211,6 +211,11 @@ pub struct TypeQualifiers<'a> {
 }
 
 impl<'a> TypeQualifiers<'a> {
+    /// Starling: whether a half's precision is enough (`mediump` or `lowp`).
+    pub fn relaxed(&self) -> bool {
+        (self.precision).is_some_and(|(p, _)| p != Precision::High)
+    }
+
     /// Appends `errors` with errors for all unused qualifiers
     pub fn unused_errors(&self, errors: &mut Vec<super::Error>) {
         if let Some(meta) = self.invariant {
@@ -340,7 +345,6 @@ pub enum StructLayout {
     Std430,
 }
 
-// TODO: Encode precision hints in the IR
 /// A precision hint used in GLSL declarations.
 ///
 /// Precision hints can be used to either speed up shader execution or control

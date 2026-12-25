@@ -212,6 +212,11 @@ impl Pack {
         }
     }
 
+    /// Starling: whether the pack's `mediump` is followed: only a `.coffee`'s.
+    pub(crate) fn means_precision(&self) -> bool {
+        self.coffee().is_some()
+    }
+
     /// Starling: a `.coffee`'s name, version and what it holds, for the log.
     pub fn about(&self) -> Option<&str> {
         self.coffee().map(Coffee::about)

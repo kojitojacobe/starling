@@ -1131,7 +1131,9 @@ impl super::Validator {
             }
         }
 
-        if !var.memory_decorations.is_empty()
+        if !(var.memory_decorations)
+            .difference(crate::MemoryDecorations::RELAXED)
+            .is_empty()
             && !matches!(var.space, crate::AddressSpace::Storage { .. })
         {
             return Err(GlobalVariableError::InvalidMemoryDecorationsAddressSpace);

@@ -1909,6 +1909,7 @@ impl<'source, 'temp> Lowerer<'source, 'temp> {
                             name: Some(v.name.name.to_string()),
                             ty,
                             init: const_initializer,
+                            relaxed: false,
                         },
                         stmt.span,
                     );
@@ -2618,6 +2619,7 @@ impl<'source, 'temp> Lowerer<'source, 'temp> {
                     name: None,
                     ty: bool_ty,
                     init: None,
+                    relaxed: false,
                 },
                 span,
             );

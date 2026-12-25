@@ -5,7 +5,7 @@ use crate::front::glsl::Span;
 use crate::Literal;
 use crate::{
     front::glsl::{
-        ast::ParameterQualifier,
+        ast::{ParameterQualifier, Precision},
         context::Context,
         parser::ParsingContext,
         token::{Token, TokenValue},
@@ -662,33 +662,35 @@ impl ParsingContext<'_> {
         }
 
         // A precision qualifier (`highp vec2 p`), before or after the parameter qualifier:
-        // it changes nothing here, as in every other declaration.
-        let skip_precision = |parser: &mut Self, frontend: &mut Frontend| {
-            while parser
-                .peek(frontend)
-                .is_some_and(|t| matches!(t.value, TokenValue::PrecisionQualifier(_)))
+        // whether it allows a half's precision.
+        let precision = |parser: &mut Self, frontend: &mut Frontend| {
+            let mut relaxed = false;
+            while let Some(&TokenValue::PrecisionQualifier(p)) =
+                parser.peek(frontend).map(|t| &t.value)
             {
+                relaxed = p != Precision::High;
                 let _ = parser.bump(frontend);
             }
+            relaxed
         };
         loop {
-            skip_precision(self, frontend);
+            let before = precision(self, frontend);
             if self.peek_type_name(frontend) || self.peek_parameter_qualifier(frontend) {
                 let qualifier = self.parse_parameter_qualifier(frontend);
-                skip_precision(self, frontend);
+                let relaxed = precision(self, frontend) || before;
                 let mut ty = self.parse_type_non_void(frontend, ctx)?.0;
 
                 match self.expect_peek(frontend)?.value {
                     TokenValue::Comma => {
                         self.bump(frontend)?;
-                        ctx.add_function_arg(None, ty, qualifier)?;
+                        ctx.add_function_arg(None, ty, qualifier, relaxed)?;
                         continue;
                     }
                     TokenValue::Identifier(_) => {
                         let mut name = self.expect_ident(frontend)?;
                         self.parse_array_specifier(frontend, ctx, &mut name.1, &mut ty)?;
 
-                        ctx.add_function_arg(Some(name), ty, qualifier)?;
+                        ctx.add_function_arg(Some(name), ty, qualifier, relaxed)?;
 
                         if self.bump_if(frontend, TokenValue::Comma).is_some() {
                             continue;

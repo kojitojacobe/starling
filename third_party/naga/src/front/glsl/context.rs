@@ -339,6 +339,7 @@ impl<'a> Context<'a> {
         name_meta: Option<(String, Span)>,
         ty: Handle<Type>,
         qualifier: ParameterQualifier,
+        relaxed: bool,
     ) -> Result<()> {
         let index = self.arguments.len();
         let mut arg = FunctionArgument {
@@ -385,6 +386,7 @@ impl<'a> Context<'a> {
                         name: Some(name.clone()),
                         ty,
                         init: None,
+                        relaxed,
                     },
                     meta,
                 );
@@ -725,6 +727,7 @@ impl<'a> Context<'a> {
                             name: None,
                             ty,
                             init: None,
+                            relaxed: false,
                         },
                         meta,
                     );
@@ -1222,6 +1225,7 @@ impl<'a> Context<'a> {
                                     name: None,
                                     ty,
                                     init: Some(init),
+                                    relaxed: false,
                                 },
                                 Span::default(),
                             );
@@ -1343,6 +1347,7 @@ impl<'a> Context<'a> {
                         name: None,
                         ty,
                         init: None,
+                        relaxed: false,
                     },
                     meta,
                 );

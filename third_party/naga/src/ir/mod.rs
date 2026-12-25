@@ -710,6 +710,8 @@ bitflags::bitflags! {
         /// The variable may be modified by something external to the shader,
         /// preventing certain compiler optimizations.
         const VOLATILE = 0x2;
+        /// Starling: `mediump` or `lowp` in GLSL: a half's range and precision are enough.
+        const RELAXED = 0x4;
     }
 }
 
@@ -1173,6 +1175,8 @@ pub struct LocalVariable {
     ///
     /// [`expressions`]: Function::expressions
     pub init: Option<Handle<Expression>>,
+    /// Starling: `mediump` or `lowp` in GLSL: a half's range and precision are enough.
+    pub relaxed: bool,
 }
 
 /// Operation that can be applied on a single value.

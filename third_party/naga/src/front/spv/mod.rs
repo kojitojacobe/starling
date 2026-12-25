@@ -963,6 +963,7 @@ impl<I: Iterator<Item = u32>> Frontend<I> {
                     name: None,
                     ty,
                     init: None,
+                    relaxed: false,
                 },
                 crate::Span::default(),
             );

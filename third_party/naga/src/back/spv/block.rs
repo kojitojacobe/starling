@@ -2197,6 +2197,10 @@ impl BlockContext<'_> {
             }
         };
 
+        if self.relaxed.contains(expr_handle) && self.relaxed_ids.insert(id) {
+            self.writer
+                .decorate(id, spirv::Decoration::RelaxedPrecision, &[]);
+        }
         self.cached[expr_handle] = id;
         Ok(())
     }

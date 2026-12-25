@@ -114,6 +114,9 @@ code of the original is in it.
 fixes to its GLSL frontend that shader packs need, each applied in the commit that needed it. It is licensed under MIT or Apache-2.0; both licenses
 are in that folder (`LICENSE.MIT`, `LICENSE.APACHE`).
 
+`mediump` and `lowp` on GLSL variables and parameters reach SPIR-V as `RelaxedPrecision`, on the
+variables and on the operations whose operands are all relaxed (`back/spv/relaxed.rs`).
+
 The GLSL frontend also resets the common type for each comma-separated declarator so one
 variable's array specifier does not change later variables.
 It also reads a struct member outside a constant expression through a pointer to the member,
