@@ -188,7 +188,11 @@ pub fn start(
     // Sunrise's crate version beside it.
     #[cfg(target_os = "android")]
     match crate::android::app_version() {
-        Some((apk, _)) => log::info!("Starling {apk} (Sunrise {})", crash::version()),
+        Some((apk, _)) => {
+            log::info!("Starling {apk} (Sunrise {})", crash::version());
+            #[cfg(feature = "client")]
+            sunrise_client_gameplay::game::client_side::shader_packs::keep_pack_translations(&apk);
+        }
         None => log::info!("Sunrise {}", crash::version()),
     }
     #[cfg(not(target_os = "android"))]

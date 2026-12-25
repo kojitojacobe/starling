@@ -11,14 +11,19 @@ sunrise-core = { path = "../sunrise-core" }
 sunrise-glsl = { path = "../sunrise-glsl" }
 # The bounds a program's GLSL keeps to before naga parses it.
 sunrise-mod-pipeline = { path = "../sunrise-mod-pipeline" }
-naga = { version = "30.0.1", features = ["glsl-in"] }
+naga = { version = "30.0.1", features = ["glsl-in", "serialize", "deserialize"] }
 half = "2"
 png = "0.18"
+# Starling: translated programs kept between runs (moka.rs).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
 zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 # real_packs hands every translated program to the backends wgpu uses on each platform.
 naga = { version = "30.0.1", features = ["glsl-in", "wgsl-in", "spv-out", "hlsl-out", "glsl-out", "msl-out"] }
+tempfile = "3"
 
 [lints]
 workspace = true

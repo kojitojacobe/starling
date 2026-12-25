@@ -11,6 +11,17 @@ pub(in crate::game) struct Making {
     pub(super) ids: PackIds,
 }
 
+/// Shader packs' translated programs are kept in the app's own files from now on, for the next load
+/// of each. `build` is the APK's version, whose commit tells one test build from another.
+pub fn keep_pack_translations(build: &str) {
+    sunrise_shaders::keep_translations(
+        sunrise_level::logging::private_home()
+            .join("cache")
+            .join("moka"),
+        build,
+    );
+}
+
 /// What the Auto profile does to a pack on this device. Packs written for a PC spend most of a
 /// phone's frame on their pixels, water and shadow map, so it takes one of the pack's own light
 /// profiles (Complementary on a Snapdragon 8 Gen 2 at distance 10: 46 ms of GPU on LOW, 28 ms on

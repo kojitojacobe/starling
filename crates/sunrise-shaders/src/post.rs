@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use crate::config::{self, Config};
 use crate::custom::Custom;
+use crate::moka;
 use crate::{
     ComputeProgram, eval_condition, preprocess, translate_composite, translate_gbuffers,
     translate_shadow,
@@ -514,7 +515,7 @@ impl BufferSize {
 
 /// `indirect.<pass>` (spec 3.2): the compute shader `<pass>` takes its work-group counts, three
 /// `uint`s, from storage buffer `buffer` at byte `offset`, as written there when it runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Indirect {
     pub buffer: u32,
     pub offset: u32,
@@ -1266,7 +1267,9 @@ pub fn load_post(
         };
         for name in names {
             if let Some(mut p) = loader.load(name, group, |v, f| {
-                translate_composite(v, f, target, limits)
+                moka::kept("composite", &[v, f], &(target, limits), || {
+                    translate_composite(v, f, target, limits)
+                })
             }) {
                 // `blend.<program>` blends every buffer the program writes. Iris 1.11.7, probed:
                 // it applies to begin, prepare, deferred and composite programs, and
@@ -1302,7 +1305,9 @@ pub fn load_post(
                 }
             }
             loader.load(name.to_string(), group, |v, f| {
-                translate_gbuffers(v, f, Target::Buffers, &inputs, limits)
+                moka::kept("gbuffers", &[v, f], &(&inputs, limits), || {
+                    translate_gbuffers(v, f, Target::Buffers, &inputs, limits)
+                })
             })
         })
     };
@@ -1594,6 +1599,7 @@ pub fn load_post(
         [&inputs.terrain_geometry, &inputs.entity_geometry].map(Option::as_ref),
         &inputs.mod_programs,
     );
+    moka::trim();
     post
 }
 
@@ -1675,7 +1681,9 @@ fn load_shadow(
     let limits = loader.limits;
     for name in names {
         let program = loader.load(name, Group::ShadowComp, |v, f| {
-            translate_composite(v, f, Target::Buffers, limits)
+            moka::kept("composite", &[v, f], &(Target::Buffers, limits), || {
+                translate_composite(v, f, Target::Buffers, limits)
+            })
         });
         loader.post.shadow_comp.extend(program);
     }
@@ -1703,7 +1711,9 @@ fn load_shadow(
                     g
                 });
                 let p = loader.load(name.to_string(), Group::Shadow, |v, f| {
-                    translate_shadow(v, f, &inputs, limits)
+                    moka::kept("shadow", &[v, f], &(&inputs, limits), || {
+                        translate_shadow(v, f, &inputs, limits)
+                    })
                 });
                 p.map(|mut p| {
                     p.blend = blend(properties, &p.name).flatten();
@@ -1793,7 +1803,9 @@ fn load_shadow(
             mod_inputs.alpha_test = test;
             loader
                 .load(name.clone(), Group::Shadow, |v, f| {
-                    translate_shadow(v, f, &mod_inputs, limits)
+                    moka::kept("shadow", &[v, f], &(&mod_inputs, limits), || {
+                        translate_shadow(v, f, &mod_inputs, limits)
+                    })
                 })
                 .map(|mut p| {
                     p.blend = blend(properties, &p.name).unwrap_or(req.default_blend);
@@ -2081,7 +2093,10 @@ impl Loader<'_> {
         self.post.notes.extend(stages.iter().flat_map(warnings));
         let [vertex, geometry, fragment] = &stages;
         let translated = contained(fsh, || {
-            crate::translate_geometry(vertex, geometry, fragment, inputs, self.limits)
+            let stages = [vertex, geometry, fragment];
+            moka::kept("geometry", &stages, &(inputs, self.limits), || {
+                crate::translate_geometry(vertex, geometry, fragment, inputs, self.limits)
+            })
         });
         let (program, triangles) = match translated {
             Ok(p) => p,
@@ -2167,7 +2182,9 @@ impl Loader<'_> {
                 },
             };
             match contained(&path, || {
-                crate::translate::translate_compute_with(&pp, indirect)
+                moka::kept("compute", &[&pp], &indirect, || {
+                    crate::translate::translate_compute_with(&pp, indirect)
+                })
             }) {
                 Ok(program) => {
                     self.post

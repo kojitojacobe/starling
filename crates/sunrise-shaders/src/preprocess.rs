@@ -107,6 +107,20 @@ impl Preprocessed {
         }
     }
 
+    /// All a translation reads of the stage, into `key`.
+    pub(crate) fn key(&self, key: &mut crate::moka::Key) {
+        key.text(&self.code);
+        for origin in &self.lines {
+            key.number(origin.file);
+            key.number(origin.line as usize);
+        }
+        key.text(&format!(
+            "{:?}",
+            (&self.files, &self.version, &self.extensions, &self.comments)
+        ));
+        key.text(&format!("{:?}", (&self.diagnostics, &self.warnings)));
+    }
+
     /// The code, one line per entry of [`Preprocessed::lines`].
     pub fn code(&self) -> &str {
         &self.code

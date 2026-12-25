@@ -50,7 +50,7 @@ use scan::{Stage, is_ident};
 use varyings::{struct_parts, varying_parts};
 
 /// What a program's stages need from the game.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Interface {
     /// The uniform block at binding 0: its size and each value's name, GLSL type and offset.
     /// Ours come first: `hz_target` (the target's width, height, 1/width, 1/height), and the
@@ -82,7 +82,7 @@ pub struct Interface {
     pub prepass_uv: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Image {
     pub name: String,
     /// `image2D`, `uimage3D`...
@@ -101,7 +101,7 @@ pub struct Image {
 /// A compute program (`deferred4_a.csh`): its module, what it reads and writes, and how many
 /// work groups it runs: `workGroups`, or `workGroupsRender` times the target's size over the
 /// local size (1, 1 when neither is set).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ComputeProgram {
     pub module: naga::Module,
     pub interface: Interface,
@@ -124,7 +124,7 @@ pub const DRAW_UNIFORMS: [(&str, &str); 5] = [
     ("entityColor", "vec4"),
 ];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Uniform {
     pub name: String,
     /// The type the pack declared (`float`, `ivec2`, `mat4`; `bool` is stored as an `int`).
@@ -134,7 +134,7 @@ pub struct Uniform {
     pub size: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sampler {
     pub name: String,
     /// The type the pack declared: `sampler2D`, `sampler2DShadow`, `usampler2D`, `sampler3D`...
@@ -145,7 +145,7 @@ pub struct Sampler {
 /// A translation diagnostic at a pack file and line.
 pub use sunrise_glsl::Error;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Program {
     pub vertex: naga::Module,
     pub fragment: naga::Module,

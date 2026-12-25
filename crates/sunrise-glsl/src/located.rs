@@ -5,7 +5,7 @@ use std::ops::Range;
 
 /// A diagnostic in the author's file (`ns:path`, as includes name it). Its display includes
 /// the authored position and the shader stage when known.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Error {
     pub file: String,
     /// Line from 1, or 0 for the file as a whole.

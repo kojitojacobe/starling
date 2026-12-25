@@ -27,6 +27,7 @@ mod discover;
 mod identity;
 mod lang;
 mod macros;
+mod moka;
 mod options;
 mod pack;
 mod post;
@@ -51,6 +52,7 @@ pub use discover::{Found, candidates, discover};
 pub use identity::{IRIS_VERSION, asked as asks_for_identity};
 pub use lang::Lang;
 pub use macros::{MC_VERSION, Macros, RENDER_STAGES, render_stage};
+pub use moka::keep_translations;
 pub use options::{
     PackOption, apply as apply_options, choose as choose_option, chosen_file, chosen_text, options,
     parse_chosen, read_properties, switches_on, value_options, with_options,

@@ -1571,11 +1571,12 @@ impl crate::game::ClientGame<'_> {
                                 let times = sunrise_shaders::take_load_times();
                                 log::info!(
                                     "shader pack {pack_name}: programs loaded in {} ms: read {} ms, \
-                                     {} translations {} ms",
+                                     {} translations {} ms ({} kept)",
                                     started_programs.elapsed().as_millis(),
                                     times.read.as_millis(),
                                     times.translations,
                                     times.translate.as_millis(),
+                                    times.kept,
                                 );
                                 if !post.skipped.is_empty() {
                                     let fell: Vec<&str> =
