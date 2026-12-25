@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use crate::config::{self, Config};
 use crate::custom::Custom;
-use crate::moka;
+use crate::translations;
 use crate::{
     ComputeProgram, eval_condition, preprocess, translate_composite, translate_gbuffers,
     translate_shadow,
@@ -247,9 +247,14 @@ const GROUPS: [(Group, &str); 6] = [
 /// and the identity scan (`identity::asked`) name a stage file, whose presence both test with
 /// `Pack::exists`.
 pub(crate) fn stage_path(folder: &str, name: &str, ext: &str) -> String {
+    format!("{}.{ext}", stage_base(folder, name))
+}
+
+/// [`stage_path`] without its extension.
+fn stage_base(folder: &str, name: &str) -> String {
     match folder {
-        "" => format!("{name}.{ext}"),
-        f => format!("{f}/{name}.{ext}"),
+        "" => name.to_owned(),
+        f => format!("{f}/{name}"),
     }
 }
 
@@ -1128,6 +1133,7 @@ pub fn load_post(
 ) -> Post {
     let inputs = &off_terrain_fade(inputs);
     let limits = inputs.interface_limits;
+    let unmet = pack.meet_requirements(macros);
     let mut post = Post {
         folder: folder.to_owned(),
         programs: Vec::new(),
@@ -1183,7 +1189,7 @@ pub fn load_post(
             _ => ShadowCulling::On,
         },
         config: Config::default(),
-        notes: Vec::new(),
+        notes: unmet,
         hdr: inputs.hdr,
         skipped: Vec::new(),
     };
@@ -1267,7 +1273,7 @@ pub fn load_post(
         };
         for name in names {
             if let Some(mut p) = loader.load(name, group, |v, f| {
-                moka::kept("composite", &[v, f], &(target, limits), || {
+                translations::kept("composite", &[v, f], &(target, limits), || {
                     translate_composite(v, f, target, limits)
                 })
             }) {
@@ -1305,7 +1311,7 @@ pub fn load_post(
                 }
             }
             loader.load(name.to_string(), group, |v, f| {
-                moka::kept("gbuffers", &[v, f], &(&inputs, limits), || {
+                translations::kept("gbuffers", &[v, f], &(&inputs, limits), || {
                     translate_gbuffers(v, f, Target::Buffers, &inputs, limits)
                 })
             })
@@ -1599,7 +1605,7 @@ pub fn load_post(
         [&inputs.terrain_geometry, &inputs.entity_geometry].map(Option::as_ref),
         &inputs.mod_programs,
     );
-    moka::trim();
+    translations::finish();
     post
 }
 
@@ -1681,7 +1687,7 @@ fn load_shadow(
     let limits = loader.limits;
     for name in names {
         let program = loader.load(name, Group::ShadowComp, |v, f| {
-            moka::kept("composite", &[v, f], &(Target::Buffers, limits), || {
+            translations::kept("composite", &[v, f], &(Target::Buffers, limits), || {
                 translate_composite(v, f, Target::Buffers, limits)
             })
         });
@@ -1711,7 +1717,7 @@ fn load_shadow(
                     g
                 });
                 let p = loader.load(name.to_string(), Group::Shadow, |v, f| {
-                    moka::kept("shadow", &[v, f], &(&inputs, limits), || {
+                    translations::kept("shadow", &[v, f], &(&inputs, limits), || {
                         translate_shadow(v, f, &inputs, limits)
                     })
                 });
@@ -1803,7 +1809,7 @@ fn load_shadow(
             mod_inputs.alpha_test = test;
             loader
                 .load(name.clone(), Group::Shadow, |v, f| {
-                    moka::kept("shadow", &[v, f], &(&mod_inputs, limits), || {
+                    translations::kept("shadow", &[v, f], &(&mod_inputs, limits), || {
                         translate_shadow(v, f, &mod_inputs, limits)
                     })
                 })
@@ -1852,12 +1858,33 @@ impl Loader<'_> {
     }
 
     /// The program `name` translated by `translate`, or `None` when it is missing, disabled or
-    /// fails (with a note naming the authored position and stage when known).
+    /// fails (with a note naming the authored position and stage when known). Starling: one that
+    /// fails draws with its fallback, when its pack has one that loads (`Pack::fall_back`).
     fn load(
         &mut self,
         name: String,
         group: Group,
-        translate: impl FnOnce(&Preprocessed, &Preprocessed) -> Result<Program, Vec<crate::Error>>,
+        translate: impl Fn(&Preprocessed, &Preprocessed) -> Result<Program, Vec<crate::Error>>,
+    ) -> Option<PostProgram> {
+        loop {
+            let skipped = self.post.skipped.len();
+            let program = self.load_stages(name.clone(), group, &translate);
+            if program.is_some() || self.post.skipped.len() == skipped {
+                return program;
+            }
+            let next = self.pack.fall_back(&stage_base(self.folder, &name))?;
+            self.post.skipped.truncate(skipped);
+            self.post
+                .notes
+                .push(format!("{name}: draws with its fallback `{next}`"));
+        }
+    }
+
+    fn load_stages(
+        &mut self,
+        name: String,
+        group: Group,
+        translate: impl Fn(&Preprocessed, &Preprocessed) -> Result<Program, Vec<crate::Error>>,
     ) -> Option<PostProgram> {
         let path = |ext: &str| stage_path(self.folder, &name, ext);
         let (vsh, fsh) = (path("vsh"), path("fsh"));
@@ -2094,7 +2121,7 @@ impl Loader<'_> {
         let [vertex, geometry, fragment] = &stages;
         let translated = contained(fsh, || {
             let stages = [vertex, geometry, fragment];
-            moka::kept("geometry", &stages, &(inputs, self.limits), || {
+            translations::kept("geometry", &stages, &(inputs, self.limits), || {
                 crate::translate_geometry(vertex, geometry, fragment, inputs, self.limits)
             })
         });
@@ -2182,7 +2209,7 @@ impl Loader<'_> {
                 },
             };
             match contained(&path, || {
-                moka::kept("compute", &[&pp], &indirect, || {
+                translations::kept("compute", &[&pp], &indirect, || {
                     crate::translate::translate_compute_with(&pp, indirect)
                 })
             }) {

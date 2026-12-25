@@ -36,7 +36,7 @@ pub(super) fn skip(post: &mut Post, name: &str, reasons: Vec<String>) {
 }
 
 /// How long this thread spent loading a pack's programs since the last [`take_load_times`].
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct LoadTimes {
     /// Reading the stage files: includes, macros and options (`preprocess`).
     pub read: std::time::Duration,
@@ -46,17 +46,22 @@ pub struct LoadTimes {
     pub translations: u32,
     /// How many of them were read back instead (`keep_translations`).
     pub kept: u32,
+    /// Each stage file translated, with how long it took.
+    pub each: Vec<(String, std::time::Duration)>,
+}
+
+impl LoadTimes {
+    /// The `count` stage files that took longest to translate, longest first.
+    pub fn slowest(&self, count: usize) -> Vec<(String, std::time::Duration)> {
+        let mut each = self.each.clone();
+        each.sort_by_key(|e| std::cmp::Reverse(e.1));
+        each.truncate(count);
+        each
+    }
 }
 
 thread_local! {
-    static LOAD_TIMES: std::cell::Cell<LoadTimes> = const {
-        std::cell::Cell::new(LoadTimes {
-            read: std::time::Duration::ZERO,
-            translate: std::time::Duration::ZERO,
-            translations: 0,
-            kept: 0,
-        })
-    };
+    static LOAD_TIMES: std::cell::RefCell<LoadTimes> = std::cell::RefCell::default();
 }
 
 /// This thread's times since the last call, which starts them over ([`load_post`] loads every
@@ -67,18 +72,14 @@ pub fn take_load_times() -> LoadTimes {
 
 /// Counts a translation that was read back.
 pub(crate) fn count_kept() {
-    let mut times = LOAD_TIMES.get();
-    times.kept += 1;
-    LOAD_TIMES.set(times);
+    LOAD_TIMES.with_borrow_mut(|times| times.kept += 1);
 }
 
 /// `f`, its time counted as reading.
 pub(super) fn timed_read<T>(f: impl FnOnce() -> T) -> T {
     let started = std::time::Instant::now();
     let read = f();
-    let mut times = LOAD_TIMES.get();
-    times.read += started.elapsed();
-    LOAD_TIMES.set(times);
+    LOAD_TIMES.with_borrow_mut(|times| times.read += started.elapsed());
     read
 }
 
@@ -90,10 +91,12 @@ pub(super) fn contained<T>(
 ) -> Result<T, Vec<crate::Error>> {
     let started = std::time::Instant::now();
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-    let mut times = LOAD_TIMES.get();
-    times.translate += started.elapsed();
-    times.translations += 1;
-    LOAD_TIMES.set(times);
+    let took = started.elapsed();
+    LOAD_TIMES.with_borrow_mut(|times| {
+        times.translate += took;
+        times.translations += 1;
+        times.each.push((file.to_owned(), took));
+    });
     caught.unwrap_or_else(|payload| {
         let text = payload
             .downcast_ref::<String>()

@@ -338,7 +338,7 @@ impl Macros {
     /// The feature flag `name` is (spec 3.2), in any case, as Sunrise writes it, if Sunrise has
     /// it with these macros' device: one of [`FEATURES`], or [`PER_BUFFER_BLENDING`] on a device
     /// that draws it.
-    fn supported(&self, name: &str) -> Option<&'static str> {
+    pub(crate) fn supported(&self, name: &str) -> Option<&'static str> {
         let device = self.1.per_buffer_blending && PER_BUFFER_BLENDING.eq_ignore_ascii_case(name);
         feature(name).or(device.then_some(PER_BUFFER_BLENDING))
     }

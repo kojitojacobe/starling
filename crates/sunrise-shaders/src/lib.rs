@@ -20,6 +20,7 @@
 
 mod biomes;
 mod block_ids;
+mod coffee;
 mod condition;
 mod config;
 mod custom;
@@ -36,6 +37,7 @@ mod properties;
 mod screens;
 mod textures;
 mod translate;
+mod translations;
 mod values;
 
 pub use biomes::{
@@ -52,12 +54,11 @@ pub use discover::{Found, candidates, discover};
 pub use identity::{IRIS_VERSION, asked as asks_for_identity};
 pub use lang::Lang;
 pub use macros::{MC_VERSION, Macros, RENDER_STAGES, render_stage};
-pub use moka::keep_translations;
 pub use options::{
     PackOption, apply as apply_options, choose as choose_option, chosen_file, chosen_text, options,
     parse_chosen, read_properties, switches_on, value_options, with_options,
 };
-pub use pack::{Pack, PackError};
+pub use pack::{Pack, PackError, is_pack_file, pack_title};
 pub use post::{
     Blend, BufferObject, BufferSize, CELESTIAL_BLEND, CustomImage, DEVICELESS_INTERFACE_LIMITS,
     Factor, GameInputs, Group, ImageSize, Indirect, ModPackProgram, ModPackProgramRequest,
@@ -81,4 +82,5 @@ pub use translate::{
     translate_shadow,
 };
 pub use translate::{COMPOSITE_QUAD, PACK_MAIN, VERTEX_RUN, composite_input};
+pub use translations::keep_translations;
 pub use values::Values;

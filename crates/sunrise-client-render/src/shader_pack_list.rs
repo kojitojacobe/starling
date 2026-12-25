@@ -12,7 +12,7 @@ pub const DIR: &str = "shaderpacks";
 pub enum Kind {
     /// A folder with `sunrise-shaders.toml`, or a `.sshader`.
     Sunrise,
-    /// A folder with a `shaders` folder, or a `.zip`.
+    /// A folder with a `shaders` folder, a `.zip`, or Starling's `.coffee`.
     Classic,
 }
 
@@ -131,12 +131,9 @@ fn entry(path: &Path) -> Option<Entry> {
             pages,
         });
     }
-    let zip = path.is_file()
-        && path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    (zip || path.join("shaders").is_dir()).then(|| Entry {
-        title: file.clone(),
+    let single = path.is_file() && sunrise_shaders::is_pack_file(path);
+    (single || path.join("shaders").is_dir()).then(|| Entry {
+        title: sunrise_shaders::pack_title(path).unwrap_or_else(|| file.clone()),
         key: file.clone(),
         file,
         kind: Kind::Classic,

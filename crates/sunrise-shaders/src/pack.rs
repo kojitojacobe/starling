@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 use zip::ZipArchive;
 
+use crate::coffee::Coffee;
+
 const ROOT: &str = "shaders";
 
 pub struct Pack {
@@ -36,6 +38,8 @@ enum Files {
         archive: ZipArchive<Cursor<Arc<[u8]>>>,
         entries: BTreeMap<String, usize>,
     },
+    /// Starling: a `.coffee`, its files in memory.
+    Coffee(Box<Coffee>),
 }
 
 #[derive(Debug)]
@@ -44,6 +48,8 @@ pub enum PackError {
     Zip(String),
     /// A readable folder or archive with no `shaders` folder at its root.
     NoShadersFolder,
+    /// Starling: what is wrong with a `.coffee`.
+    Coffee(String),
 }
 
 impl fmt::Display for PackError {
@@ -51,6 +57,7 @@ impl fmt::Display for PackError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Zip(e) => write!(f, "not a readable zip: {e}"),
+            Self::Coffee(e) => write!(f, "the .coffee pack doesn't open: {e}"),
             Self::NoShadersFolder => f.write_str("no shaders folder at the root of the pack"),
         }
     }
@@ -76,6 +83,9 @@ impl Pack {
                 return Err(PackError::NoShadersFolder);
             }
             Files::Folder(root)
+        } else if is_coffee(path) {
+            let coffee = Coffee::open(Cursor::new(fs::read(path)?)).map_err(PackError::Coffee)?;
+            Files::Coffee(Box::new(coffee))
         } else {
             Self::zip_files(fs::read(path)?)?
         };
@@ -158,6 +168,7 @@ impl Pack {
         let path = normalize(path)?;
         match &self.files {
             Files::Folder(root) => fs::read(root.join(&path)).ok(),
+            Files::Coffee(coffee) => coffee.read(&path, cap),
             Files::Zip { archive, entries } => {
                 // A clone shares the bytes and the central directory; reading needs `&mut`.
                 let mut archive = archive.clone();
@@ -189,6 +200,37 @@ impl Pack {
         Some(self.values.apply(&chosen))
     }
 
+    fn coffee(&self) -> Option<&Coffee> {
+        match &self.files {
+            Files::Coffee(coffee) => Some(coffee),
+            _ => None,
+        }
+    }
+
+    /// Starling: a `.coffee`'s name, version and what it holds, for the log.
+    pub fn about(&self) -> Option<&str> {
+        self.coffee().map(Coffee::about)
+    }
+
+    /// Starling: the profile a `.coffee` names for the GPU `gpu`, if any.
+    pub fn variant_for(&self, gpu: &str) -> Option<&str> {
+        self.coffee()?.variant_for(gpu)
+    }
+
+    /// Starling: puts the next fallback of the program `base` (`world-1/composite`) in its place,
+    /// and gives its material's name. Only a `.coffee` has fallbacks.
+    pub(crate) fn fall_back(&self, base: &str) -> Option<String> {
+        self.coffee()?.fall_back(base)
+    }
+
+    /// Starling: a `.coffee`'s programs that require what the game lacks give way to their
+    /// fallbacks: a note for each.
+    pub(crate) fn meet_requirements(&self, macros: &crate::Macros) -> Vec<String> {
+        self.coffee().map_or_else(Vec::new, |coffee| {
+            coffee.meet_requirements(|feature| macros.supported(feature).is_some())
+        })
+    }
+
     /// The option values the player picked (spec 8.1, 8.3), from now on in every source read.
     pub fn set_values(&mut self, values: crate::Values) {
         self.values = values;
@@ -208,6 +250,7 @@ impl Pack {
         match &self.files {
             Files::Folder(root) => root.join(path).is_file(),
             Files::Zip { entries, .. } => entries.contains_key(&path),
+            Files::Coffee(coffee) => coffee.exists(&path),
         }
     }
 
@@ -225,19 +268,8 @@ impl Pack {
                 .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
                 .map(|e| e.file_name().to_string_lossy().into_owned())
                 .collect(),
-            Files::Zip { entries, .. } => {
-                let prefix = if dir.is_empty() {
-                    String::new()
-                } else {
-                    format!("{dir}/")
-                };
-                entries
-                    .keys()
-                    .filter_map(|k| k.strip_prefix(&prefix))
-                    .filter(|rest| !rest.contains('/'))
-                    .map(str::to_owned)
-                    .collect()
-            }
+            Files::Zip { entries, .. } => directly_in(&dir, entries.keys()),
+            Files::Coffee(coffee) => directly_in(&dir, &coffee.paths()),
         };
         names.sort();
         names
@@ -261,7 +293,7 @@ impl Pack {
                 names.sort();
                 names
             }
-            Files::Zip { .. } => self.list(&dir),
+            Files::Zip { .. } | Files::Coffee(_) => self.list(&dir),
         }
     }
 
@@ -293,10 +325,47 @@ impl Pack {
                 names
             }
             Files::Zip { entries, .. } => entries.keys().cloned().collect(),
+            Files::Coffee(coffee) => coffee.paths(),
         };
         names.sort();
         names
     }
+}
+
+/// Whether `path` is named as a `.coffee` pack.
+fn is_coffee(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("coffee"))
+}
+
+/// Whether the file `path` is named as a pack in one file: a `.zip`, or Starling's `.coffee`.
+pub fn is_pack_file(path: &Path) -> bool {
+    is_coffee(path)
+        || path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+/// Starling: the name a `.coffee` gives itself, read without opening the rest of it; `None` for any
+/// other pack.
+pub fn pack_title(path: &Path) -> Option<String> {
+    let file = is_coffee(path).then(|| fs::File::open(path).ok())??;
+    Coffee::name(io::BufReader::new(file))
+}
+
+/// The names of the files of `paths` right in the folder `dir`.
+fn directly_in<'a>(dir: &str, paths: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    paths
+        .into_iter()
+        .filter_map(|k| k.strip_prefix(&prefix))
+        .filter(|rest| !rest.contains('/'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `a/./b/../c` → `a/c`; `None` for a path that climbs out of `shaders`.

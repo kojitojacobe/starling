@@ -108,7 +108,7 @@ impl Preprocessed {
     }
 
     /// All a translation reads of the stage, into `key`.
-    pub(crate) fn key(&self, key: &mut crate::moka::Key) {
+    pub(crate) fn key(&self, key: &mut crate::translations::Key) {
         key.text(&self.code);
         for origin in &self.lines {
             key.number(origin.file);

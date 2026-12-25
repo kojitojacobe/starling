@@ -42,10 +42,7 @@ pub fn candidates(dir: &Path) -> Vec<(String, PathBuf)> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path();
-            let is_zip = path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-            if name.starts_with('.') || !(path.is_dir() || is_zip) {
+            if name.starts_with('.') || !(path.is_dir() || crate::is_pack_file(&path)) {
                 return None;
             }
             Some((name, path))
