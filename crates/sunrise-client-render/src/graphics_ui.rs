@@ -709,8 +709,9 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
         }
     }
     // Starling: no frame generation on Android, where players turned it on and crashed (promised
-    // 23/11); the game keeps it off there whatever the settings say (options.rs).
-    if cfg!(target_os = "android") {
+    // 23/11), but in a build that offers it (`FrameGeneration::offered`); the game keeps it off
+    // there whatever the settings say (options.rs).
+    if FrameGeneration::offered().len() < 2 {
         for (_, groups) in &mut pages {
             for (_, rows) in groups {
                 rows.retain(|r| !matches!(r.item, Item::Sunrise(H::FrameGeneration)));
@@ -1188,7 +1189,7 @@ impl H {
                 )
             }
             H::FrameGeneration => {
-                g.frame_generation = step(&FrameGeneration::ALL, g.frame_generation, back)
+                g.frame_generation = step(FrameGeneration::offered(), g.frame_generation, back)
             }
             // Any choice tries HDR output again on a driver a start failed on.
             H::Hdr => {

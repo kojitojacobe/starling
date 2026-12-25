@@ -175,6 +175,7 @@ impl Run {
             made,
             &self.camera,
             Some(PEAK),
+            None,
         );
         queue.submit([encoder.finish()]);
         self.camera.reproject = Some(Mat4::IDENTITY);

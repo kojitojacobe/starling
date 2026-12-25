@@ -756,11 +756,14 @@ impl Renderer {
     pub fn frame_generation_share(&self) -> Option<f32> {
         self.frame_gen.made_share
     }
-    /// Frame generation on or off (FSR 3.1's frame interpolation).
-    pub fn set_frame_generation(&mut self, on: bool) {
+    /// Frame generation off, or how its frames are made.
+    pub fn set_frame_generation(&mut self, mode: crate::graphics::FrameGeneration) {
+        use crate::graphics::FrameGeneration;
+        let on = mode != FrameGeneration::Off;
         if !on {
             self.frame_gen.stop();
         }
+        self.frame_gen.set_by_depth(mode == FrameGeneration::Depth);
         self.frame_gen.on = on;
     }
     /// `upscale`: output pixels per rendered pixel, for TAA to rebuild (1: native).

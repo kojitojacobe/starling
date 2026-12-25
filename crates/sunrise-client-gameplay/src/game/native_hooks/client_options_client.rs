@@ -243,6 +243,7 @@ impl crate::game::ClientGame<'_> {
         out.frame_generation = match s.frame_generation {
             g::FrameGeneration::Off => FrameGenerationMode::Off,
             g::FrameGeneration::Fsr31 => FrameGenerationMode::Fsr31,
+            g::FrameGeneration::Depth => FrameGenerationMode::Depth,
         };
         out.chunk_updates = s.chunk_updates as u16;
         out.upload_budget_kib = s.upload_budget_kib;
@@ -410,6 +411,7 @@ impl crate::game::ClientGame<'_> {
             s.frame_generation = match v {
                 FrameGenerationMode::Off => g::FrameGeneration::Off,
                 FrameGenerationMode::Fsr31 => g::FrameGeneration::Fsr31,
+                FrameGenerationMode::Depth => g::FrameGeneration::Depth,
             };
         }
         if let Some(v) = change.chunk_updates {
