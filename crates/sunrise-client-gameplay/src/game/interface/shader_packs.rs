@@ -1156,17 +1156,18 @@ fn pack_tags<'a>(
 impl crate::game::ClientGame<'_> {
     /// Drops the running or building pack when the pick changed to `picked`. Starling: or its
     /// profile (`shader_choice`), once the options close (each load takes seconds), of either
-    /// kind of pack.
-    fn apply_shader_pack_pick(&mut self, picked: &str) {
+    /// kind of pack. Returns whether the open options still hold a new pick or profile back.
+    fn apply_shader_pack_pick(&mut self, picked: &str) -> bool {
         let choice = self
             .client
             .settings
             .sunrise
             .shader_choice()
             .filter(|(name, _)| !active_pack(name, &self.client.settings.mods).is_empty());
-        if (self.client.native_shaders.picked != picked || choice != self.client.shader_choice)
-            && self.client.screen != Screen::Options
-        {
+        let changed =
+            self.client.native_shaders.picked != picked || choice != self.client.shader_choice;
+        let held = changed && self.client.screen == Screen::Options;
+        if changed && !held {
             self.client.shader_choice = choice;
             self.client.native_shaders.select(picked);
             self.client.native_shaders.identity_build = None;
@@ -1184,6 +1185,7 @@ impl crate::game::ClientGame<'_> {
                 renderer.set_world_post(scale, antialias, taa, upscale, sharpness);
             }
         }
+        held
     }
     /// A title screen frame, which loads no pack and resolves no pack path: shaders turned off in
     /// the settings still drop the pack now, and the cancelled builds that have ended are joined,
@@ -1283,7 +1285,10 @@ impl crate::game::ClientGame<'_> {
             } else {
                 path.to_string_lossy().into_owned()
             };
-        self.apply_shader_pack_pick(&picked);
+        // Starling: while the options hold a new pick back, the pack in the renderer is still the
+        // last one: nothing the new one answers (its Iris compatibility) drops it, and nothing of
+        // the new one loads under the last one's name and profile.
+        let held = self.apply_shader_pack_pick(&picked);
         let dimension = match self.common.dim {
             Dim::Overworld | Dim::Extra(_) => 0,
             Dim::Nether => -1,
@@ -1316,13 +1321,14 @@ impl crate::game::ClientGame<'_> {
         let mode = self.client.settings.sunrise.iris_compat_of(&selected);
         // The pick's answer read again for the pack list (`refresh_identity`), once its scan has
         // landed.
-        if self.client.native_shaders.identity_recheck
+        if !held
+            && self.client.native_shaders.identity_recheck
             && let Some(seen) = pick_identity(&selected, mode, false)
         {
             self.client.native_shaders.identity_seen = Some(seen);
             self.client.native_shaders.identity_recheck = false;
         }
-        let stale = self.client.native_shaders.stale_identity(mode);
+        let stale = !held && self.client.native_shaders.stale_identity(mode);
         if stale {
             self.client.pack_ids = None;
             self.client.pack_making = None;
@@ -1333,6 +1339,7 @@ impl crate::game::ClientGame<'_> {
             .renderer
             .0
             .as_mut()
+            .filter(|_| !held)
             .and_then(|r| r.poll_shader_pack_unless(stale))
         {
             match report {
@@ -1387,7 +1394,9 @@ impl crate::game::ClientGame<'_> {
         let Some((name, profile)) = self.client.shader_choice.clone() else {
             return PackInputs::default();
         };
-        if (dev_pack().is_none() && selected.starts_with("sunrise:"))
+        if held {
+            // The new pick loads once the options close.
+        } else if (dev_pack().is_none() && selected.starts_with("sunrise:"))
             || sunrise_shader_api::package::is_pack(&path)
         {
             // Starling: one of Sunrise's own packs (native_shaders/starling.rs).
