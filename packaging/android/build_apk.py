@@ -42,7 +42,12 @@ LABEL = "Starling"
 # StarlingPreview) and its own sign-in and game files. Preview is what starling-client/starling's
 # CI builds, signed with that repository's test key: the release key stays out of it.
 DEV_SUFFIX = ".dev"
-VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
+# Test Dev (--test-dev, StarlingTestDev) is for trying a change beside all of them.
+VARIANTS = {
+    "dev": (DEV_SUFFIX, " Dev"),
+    "preview": (".preview", " Preview"),
+    "test-dev": (".testdev", " Test Dev"),
+}
 VERSION_NAME = "0.9.3"
 VERSION_CODE = 17
 MIN_SDK = 26  # AAudio (cpal)
@@ -541,6 +546,10 @@ def main():
         help=f"Starling Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
     )
     parser.add_argument(
+        "--test-dev", action="store_true",
+        help=f"Starling Test Dev ({APPLICATION_ID}{VARIANTS['test-dev'][0]}), for trying a change beside the others",
+    )
+    parser.add_argument(
         "--online", action="store_true",
         help="the online-only Starling (the release under Sunrise): no offline profiles or Ely.by accounts, "
              "its APK named starling[-preview]-online-...; Starling's own release plays offline too",
@@ -596,7 +605,7 @@ def main():
         # builds (--library-only) don't need one.
         shutil.copyfile(built, out / f"lib{LIBRARY}-symbols.so")
 
-    variant = "dev" if args.dev else "preview" if args.preview else None
+    variant = "dev" if args.dev else "preview" if args.preview else "test-dev" if args.test_dev else None
     link_resources(
         tool(build_tools, "aapt2"), android_jar, out, assets(out, args.abi), variant, args.abi
     )

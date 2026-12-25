@@ -35,13 +35,56 @@ pub(super) fn skip(post: &mut Post, name: &str, reasons: Vec<String>) {
     });
 }
 
-/// `f` with a panic inside it turned into an error: a pack is not the game's own code, and a
+/// How long this thread spent loading a pack's programs since the last [`take_load_times`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LoadTimes {
+    /// Reading the stage files: includes, macros and options (`preprocess`).
+    pub read: std::time::Duration,
+    /// From that GLSL to naga's modules: what a cache of translated programs would save.
+    pub translate: std::time::Duration,
+    /// Translations made, refused ones and a program loaded for several draws included.
+    pub translations: u32,
+}
+
+thread_local! {
+    static LOAD_TIMES: std::cell::Cell<LoadTimes> = const {
+        std::cell::Cell::new(LoadTimes {
+            read: std::time::Duration::ZERO,
+            translate: std::time::Duration::ZERO,
+            translations: 0,
+        })
+    };
+}
+
+/// This thread's times since the last call, which starts them over ([`load_post`] loads every
+/// program on its caller's thread).
+pub fn take_load_times() -> LoadTimes {
+    LOAD_TIMES.take()
+}
+
+/// `f`, its time counted as reading.
+pub(super) fn timed_read<T>(f: impl FnOnce() -> T) -> T {
+    let started = std::time::Instant::now();
+    let read = f();
+    let mut times = LOAD_TIMES.get();
+    times.read += started.elapsed();
+    LOAD_TIMES.set(times);
+    read
+}
+
+/// `f` with a panic inside it turned into an error, its time counted as translation: a pack is not the game's own code, and a
 /// program that makes the translator panic loses that program, not the pack.
 pub(super) fn contained<T>(
     file: &str,
     f: impl FnOnce() -> Result<T, Vec<crate::Error>>,
 ) -> Result<T, Vec<crate::Error>> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|payload| {
+    let started = std::time::Instant::now();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    let mut times = LOAD_TIMES.get();
+    times.translate += started.elapsed();
+    times.translations += 1;
+    LOAD_TIMES.set(times);
+    caught.unwrap_or_else(|payload| {
         let text = payload
             .downcast_ref::<String>()
             .map(String::as_str)

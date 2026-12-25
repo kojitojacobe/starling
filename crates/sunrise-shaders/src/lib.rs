@@ -61,8 +61,9 @@ pub use post::{
     Factor, GameInputs, Group, ImageSize, Indirect, ModPackProgram, ModPackProgramRequest,
 };
 pub use post::{
-    Post, PostProgram, STARS_BLEND, ShadowCulling, Skipped, SkySwitches, TRANSLUCENT_BLEND,
-    dimension_folder, dimension_folder_named, load_post, program_stages,
+    LoadTimes, Post, PostProgram, STARS_BLEND, ShadowCulling, Skipped, SkySwitches,
+    TRANSLUCENT_BLEND, dimension_folder, dimension_folder_named, load_post, program_stages,
+    take_load_times,
 };
 pub use preprocess::{Diagnostic, Origin, Preprocessed, preprocess};
 pub use properties::{Entry, Note, Properties, Tonemap};

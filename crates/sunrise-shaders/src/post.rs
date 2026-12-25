@@ -2011,7 +2011,7 @@ impl Loader<'_> {
     fn preprocess(&self, path: &str) -> Preprocessed {
         #[cfg(test)]
         tests::STAGES_READ.with_borrow_mut(|read| read.push(path.to_owned()));
-        let mut pp = preprocess(self.pack, path, self.macros);
+        let mut pp = timed_read(|| preprocess(self.pack, path, self.macros));
         if self.post.images.is_empty() || !pp.code().contains("image") {
             return pp;
         }

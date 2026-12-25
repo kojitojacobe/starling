@@ -1562,8 +1562,21 @@ impl crate::game::ClientGame<'_> {
                             dimension,
                             served,
                             move || {
+                                // Starling: how much of a load is translation. The rest of the
+                                // load line's time (`pack_load_line`) is mostly the pipelines.
+                                let started_programs = std::time::Instant::now();
+                                sunrise_shaders::take_load_times();
                                 let mut post =
                                     load_post(&pack, &folder, &properties, &macros, &inputs);
+                                let times = sunrise_shaders::take_load_times();
+                                log::info!(
+                                    "shader pack {pack_name}: programs loaded in {} ms: read {} ms, \
+                                     {} translations {} ms",
+                                    started_programs.elapsed().as_millis(),
+                                    times.read.as_millis(),
+                                    times.translations,
+                                    times.translate.as_millis(),
+                                );
                                 if !post.skipped.is_empty() {
                                     let fell: Vec<&str> =
                                         post.skipped.iter().map(|s| s.name.as_str()).collect();

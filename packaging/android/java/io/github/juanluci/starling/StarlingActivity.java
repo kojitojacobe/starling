@@ -162,7 +162,7 @@ public class StarlingActivity extends NativeActivity {
 
     /** Shared storage's Starling folder when the player allowed the app to use it, else null:
      *  StarlingDev for Starling Dev (build_apk.py --dev) and StarlingPreview for Starling Preview
-     *  (--preview), which keep out of the release's. */
+     *  (--preview), which keep out of the release's, as StarlingTestDev does (--test-dev). */
     static String sharedFolder(Context context) {
         boolean allowed = Build.VERSION.SDK_INT >= 30
                 ? Environment.isExternalStorageManager()
@@ -170,6 +170,7 @@ public class StarlingActivity extends NativeActivity {
                         == PackageManager.PERMISSION_GRANTED;
         String id = context.getPackageName();
         String name = id.endsWith(".dev") ? "StarlingDev"
+                : id.endsWith(".testdev") ? "StarlingTestDev"
                 : id.endsWith(".preview") ? "StarlingPreview" : "Starling";
         return allowed
                 ? new File(Environment.getExternalStorageDirectory(), name).getPath()
