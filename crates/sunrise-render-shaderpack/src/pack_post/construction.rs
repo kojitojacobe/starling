@@ -781,6 +781,9 @@ pub fn compile(
         .clamp(1, 8)
         .min(jobs.len().max(1));
     let next = AtomicUsize::new(0);
+    // Starling: where the driver's time went, for the log.
+    let started = std::time::Instant::now();
+    let took = std::sync::Mutex::new(Vec::with_capacity(jobs.len()));
     let refused = std::sync::Mutex::new(None);
     std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -788,14 +791,28 @@ pub fn compile(
                 while !cancel.load(Ordering::Relaxed)
                     && let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed))
                 {
+                    let at = std::time::Instant::now();
                     if let Err(e) = checked(device, || job.create(device)) {
                         let mut refused = refused.lock().unwrap_or_else(|e| e.into_inner());
                         refused.get_or_insert((job.label().to_owned(), e));
                     }
+                    let mut took = took.lock().unwrap_or_else(|e| e.into_inner());
+                    took.push((at.elapsed(), job.label()));
                 }
             });
         }
     });
+    let mut took = took.into_inner().unwrap_or_else(|e| e.into_inner());
+    took.sort_by_key(|t| std::cmp::Reverse(t.0));
+    let slowest: Vec<String> = (took.iter().take(5))
+        .map(|(time, label)| format!("{label} {:.1} ms", time.as_secs_f64() * 1000.0))
+        .collect();
+    log::info!(
+        "shader pack: {} pipelines made in {} ms on {threads} threads; slowest: {}",
+        took.len(),
+        started.elapsed().as_millis(),
+        slowest.join(", ")
+    );
     refused.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 

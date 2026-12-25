@@ -2153,6 +2153,18 @@ impl crate::game::ClientGame<'_> {
                             }
                             let settled = self.client.screen == Screen::Playing
                                 && !self.client.streaming.terrain_loading();
+                            // Starling: how the running shader pack draws, in a test build's log.
+                            super::client_side::shader_packs::log_pack_frame(
+                                (self.client.shader_choice.as_ref())
+                                    .filter(|_| settled && self.client.pack_ids.is_some())
+                                    .map(|c| c.0.as_str()),
+                                [
+                                    ms(elapsed),
+                                    ms(cpu),
+                                    r.gpu_times.last().copied().unwrap_or_default(),
+                                ],
+                                r,
+                            );
                             frame_autotune::observe(
                                 &self.client.settings.sunrise,
                                 settled,
@@ -5215,7 +5227,8 @@ impl crate::game::ClientGame<'_> {
                     debug_passes
                         || self.client.gpu_passes
                         || recording
-                        || crate::performance::gpu_profile(),
+                        || crate::performance::gpu_profile()
+                        || super::client_side::shader_packs::frame_log_times_passes(),
                 );
                 renderer.set_lightmap_readback(lightmap_chart);
                 renderer.set_keep_timed_frames(recording);

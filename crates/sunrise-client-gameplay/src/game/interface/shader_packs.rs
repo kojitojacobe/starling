@@ -264,7 +264,14 @@ pub(in crate::game::client_side) fn read_shader_options(
     let (properties, _) = sunrise_shaders::read_properties(&pack, &mut macros);
     let screens = sunrise_shaders::Screens::parse(&properties, &options);
     // Starling: an option's default is what `profile` runs it at, so the page shows what runs.
-    let running = picked_values(&properties, &options, name, profile, &BTreeMap::new());
+    let variant = variant_here(&pack);
+    let running = picked_values(
+        &properties,
+        &options,
+        name,
+        (profile, variant.as_deref()),
+        &BTreeMap::new(),
+    );
     for option in options.values_mut() {
         if let Some(value) = running.declared(&option.name, &option.default) {
             option.default = value;
@@ -1420,6 +1427,9 @@ impl crate::game::ClientGame<'_> {
                 let chosen = chosen_shader_options(name);
                 match Pack::open(&path).map(|p| p.with_chosen(chosen.clone())) {
                     Ok(mut pack) => {
+                        if let Some(about) = pack.about() {
+                            log::info!("shader pack {name}: {about}");
+                        }
                         let mut macros = Macros::standard();
                         renderer.define_pack_macros(&mut macros);
                         if let Some(why) = &compat {
@@ -1449,11 +1459,13 @@ impl crate::game::ClientGame<'_> {
                             log::warn!("shader pack {name}: {line}");
                         }
                         // Starling: the profile's values (`picked_values`) under the player's.
+                        note_gpu(&renderer.info.name);
+                        let variant = variant_here(&pack);
                         let values = picked_values(
                             &properties,
                             &sunrise_shaders::options(&pack),
                             name,
-                            &profile,
+                            (&profile, variant.as_deref()),
                             &chosen,
                         );
                         if !values.is_empty() {
@@ -1578,15 +1590,7 @@ impl crate::game::ClientGame<'_> {
                                 let mut post =
                                     load_post(&pack, &folder, &properties, &macros, &inputs);
                                 let times = sunrise_shaders::take_load_times();
-                                log::info!(
-                                    "shader pack {pack_name}: programs loaded in {} ms: read {} ms, \
-                                     {} translations {} ms ({} kept)",
-                                    started_programs.elapsed().as_millis(),
-                                    times.read.as_millis(),
-                                    times.translations,
-                                    times.translate.as_millis(),
-                                    times.kept,
-                                );
+                                log_load_times(&pack_name, started_programs.elapsed(), &times);
                                 if !post.skipped.is_empty() {
                                     let fell: Vec<&str> =
                                         post.skipped.iter().map(|s| s.name.as_str()).collect();
@@ -1624,6 +1628,8 @@ impl crate::game::ClientGame<'_> {
                         );
                         self.client.pack_making = Some(Making { ids: pack_ids });
                     }
+                    // Starling: a `.coffee` is refused whole, and the player told what is wrong.
+                    Err(e @ sunrise_shaders::PackError::Coffee(_)) => return Err(e.to_string()),
                     Err(e) => {
                         remember(&path, fingerprint(&path), mode, false);
                         self.client.pack_ids = None;
@@ -1931,7 +1937,12 @@ impl crate::game::ClientGame<'_> {
                 .save(&sunrise_gameplay_common::game::options_path());
         }
         self.client_system_message(Text::colored(
-            format!("Shader pack {name} could not be loaded and was turned off"),
+            // Starling: a `.coffee`'s refusal names the file at fault, for who made it.
+            if name.to_ascii_lowercase().ends_with(".coffee") {
+                format!("Shader pack {name} could not be loaded and was turned off: {error}")
+            } else {
+                format!("Shader pack {name} could not be loaded and was turned off")
+            },
             0xFF5555,
         ));
     }

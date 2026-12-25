@@ -13,12 +13,161 @@ pub(in crate::game) struct Making {
 
 /// Shader packs' translated programs are kept in the app's own files from now on, for the next load
 /// of each. `build` is the APK's version, whose commit tells one test build from another.
+/// Such a build also logs how packs draw (`log_pack_frame`).
 pub fn keep_pack_translations(build: &str) {
+    TEST_BUILD.store(
+        build.contains("-test-dev"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     sunrise_shaders::keep_translations(
         sunrise_level::logging::private_home()
             .join("cache")
             .join("moka"),
         build,
+    );
+}
+
+/// The GPU packs run on, as its driver names it, once one has loaded.
+static GPU: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn gpu() -> std::sync::MutexGuard<'static, String> {
+    GPU.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(super) fn note_gpu(name: &str) {
+    name.clone_into(&mut gpu());
+}
+
+/// The variant `pack` has for the GPU packs run on.
+pub(super) fn variant_here(pack: &sunrise_shaders::Pack) -> Option<String> {
+    pack.variant_for(&gpu()).map(str::to_owned)
+}
+
+/// Where a load's time went, up to its pipelines (`pack_post::compile` tells theirs).
+pub(super) fn log_load_times(
+    name: &str,
+    total: std::time::Duration,
+    times: &sunrise_shaders::LoadTimes,
+) {
+    let rest = total.saturating_sub(times.read + times.translate);
+    log::info!(
+        "shader pack {name}: programs loaded in {} ms: read {} ms, {} translations {} ms \
+         ({} kept), the rest {} ms",
+        total.as_millis(),
+        times.read.as_millis(),
+        times.translations,
+        times.translate.as_millis(),
+        times.kept,
+        rest.as_millis(),
+    );
+    let slowest: Vec<String> = (times.slowest(5).iter())
+        .map(|(file, took)| format!("{file} {:.1} ms", took.as_secs_f64() * 1000.0))
+        .collect();
+    log::info!(
+        "shader pack {name}: slowest translations: {}",
+        slowest.join(", ")
+    );
+}
+
+/// How a running pack draws, for the log of a test build (`keep_pack_translations`): its frame
+/// times, then its passes' times on the GPU, which are timed only for a moment. Once the pack
+/// has settled and again each minute.
+struct FrameLog {
+    pack: String,
+    since: std::time::Instant,
+    /// Each frame's time, and what the CPU and the GPU took of it, in ms.
+    frames: Vec<[f32; 3]>,
+}
+
+static FRAME_LOG: std::sync::Mutex<Option<FrameLog>> = std::sync::Mutex::new(None);
+static TEST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TIME_PASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Frames are counted for this long, then the passes timed until [`FRAME_LOG_END`].
+const FRAME_LOG_PASSES: std::time::Duration = std::time::Duration::from_secs(8);
+const FRAME_LOG_END: std::time::Duration = std::time::Duration::from_secs(12);
+const FRAME_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether the frame log wants the passes timed now.
+pub(in crate::game) fn frame_log_times_passes() -> bool {
+    TIME_PASSES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The frame just drawn, with `pack` running (`None`: no pack, or the world isn't settled).
+pub(in crate::game) fn log_pack_frame(
+    pack: Option<&str>,
+    frame: [f32; 3],
+    renderer: &sunrise_client_render::gfx::Renderer,
+) {
+    use std::sync::atomic::Ordering;
+    if !TEST_BUILD.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut slot = FRAME_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(pack) = pack else {
+        // A measurement cut short starts over; the pause after one goes on.
+        if slot
+            .as_ref()
+            .is_some_and(|l| l.since.elapsed() < FRAME_LOG_END)
+        {
+            *slot = None;
+        }
+        TIME_PASSES.store(false, Ordering::Relaxed);
+        return;
+    };
+    let log = match &mut *slot {
+        Some(log) if log.pack == pack && log.since.elapsed() < FRAME_LOG_EVERY => log,
+        other => other.insert(FrameLog {
+            pack: pack.to_owned(),
+            since: std::time::Instant::now(),
+            frames: Vec::new(),
+        }),
+    };
+    let at = log.since.elapsed();
+    if at < FRAME_LOG_PASSES {
+        log.frames.push(frame);
+    }
+    let was = TIME_PASSES.swap(
+        (FRAME_LOG_PASSES..FRAME_LOG_END).contains(&at),
+        Ordering::Relaxed,
+    );
+    if !(was && at >= FRAME_LOG_END) || log.frames.is_empty() {
+        return;
+    }
+    let sorted = |of: usize| {
+        // The GPU's time is not read back for every frame.
+        let mut values: Vec<f32> = (log.frames.iter().map(|f| f[of]))
+            .filter(|v| *v > 0.0)
+            .collect();
+        values.sort_by(f32::total_cmp);
+        values
+    };
+    let (times, cpu, gpu) = (sorted(0), sorted(1), sorted(2));
+    let median = |sorted: &[f32]| sorted.get(sorted.len() / 2).copied().unwrap_or_default();
+    let count = times.len();
+    let total: f32 = times.iter().sum();
+    log::info!(
+        "shader pack {pack}: {:.1} FPS over {count} frames: median {:.1} ms, 99% within {:.1} ms; \
+         median CPU {:.1} ms, GPU {:.1} ms",
+        count as f32 * 1000.0 / total.max(0.001),
+        median(&times),
+        times.get(count * 99 / 100).copied().unwrap_or_default(),
+        median(&cpu),
+        median(&gpu),
+    );
+    let passes = |mut passes: Vec<(String, f32)>| {
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let shown = passes.iter().take(12);
+        let shown: Vec<String> = shown.map(|(n, ms)| format!("{n} {ms:.2}")).collect();
+        shown.join(", ")
+    };
+    log::info!(
+        "shader pack {pack}: GPU ms by pass: {}; the game's own: {}",
+        passes(renderer.shader_pass_times()),
+        passes(renderer.own_pass_times()),
     );
 }
 
@@ -59,18 +208,24 @@ impl AutoProfile {
     }
 }
 
-/// The pack's option values: the chosen `profile` (`LOW`), then what the player chose on the
+/// The pack's option values: the chosen `profile` (`LOW`; for Auto the `variant` made for this GPU, if
+/// the pack has one), then what the player chose on the
 /// Shader Options page, which Auto's limits leave alone, then `SUNRISE_SHADER_OPTIONS` lists
 /// values over it (`shadowDistance=64.0 SHADOW_QUALITY=0 !BLOOM`).
 pub(super) fn picked_values(
     properties: &Properties,
     options: &BTreeMap<String, sunrise_shaders::PackOption>,
     name: &str,
-    profile: &str,
+    (profile, variant): (&str, Option<&str>),
     chosen: &BTreeMap<String, String>,
 ) -> sunrise_shaders::Values {
     let mut values = sunrise_shaders::Values::default();
-    if profile == AUTO_PROFILE {
+    let made_for = variant.filter(|_| profile == AUTO_PROFILE);
+    if let Some(found) = made_for {
+        // Who made the pack chose it for this GPU, its shadows and resolution with it.
+        log::info!("shader pack {name}: Auto picks variant `{found}`, made for this GPU");
+        values = sunrise_shaders::Values::profile(properties, found).unwrap_or_default();
+    } else if profile == AUTO_PROFILE {
         let auto = AutoProfile::here();
         let ranked = sunrise_shaders::Values::profiles_by_cost(properties, options);
         let at = if ranked.len() > 2 { auto.rank } else { 0 };
