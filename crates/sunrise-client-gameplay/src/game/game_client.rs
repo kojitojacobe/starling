@@ -2153,11 +2153,13 @@ impl crate::game::ClientGame<'_> {
                             }
                             let settled = self.client.screen == Screen::Playing
                                 && !self.client.streaming.terrain_loading();
-                            // Starling: how the running shader pack draws, in a test build's log.
-                            super::client_side::shader_packs::log_pack_frame(
-                                (self.client.shader_choice.as_ref())
-                                    .filter(|_| settled && self.client.pack_ids.is_some())
-                                    .map(|c| c.0.as_str()),
+                            // Starling: how the game draws, in a test build's log.
+                            super::client_side::shader_packs::log_frame(
+                                (self.client.screen == Screen::Playing).then(|| {
+                                    (self.client.shader_choice.as_ref())
+                                        .filter(|_| self.client.pack_ids.is_some())
+                                        .map(|c| c.0.as_str())
+                                }),
                                 [
                                     ms(elapsed),
                                     ms(cpu),

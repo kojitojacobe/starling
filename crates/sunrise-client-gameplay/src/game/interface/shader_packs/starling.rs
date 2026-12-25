@@ -13,15 +13,12 @@ pub(in crate::game) struct Making {
 
 /// Shader packs' translated programs are kept in the app's own files from now on, for the next load
 /// of each. `build` is the APK's version, whose commit tells one test build from another.
-/// A test build also logs how packs draw (`log_pack_frame`) and offers frame generation.
+/// A test build also logs how the game draws (`log_frame`).
 pub fn keep_pack_translations(build: &str) {
     TEST_BUILD.store(
         build.contains("-test-dev"),
         std::sync::atomic::Ordering::Relaxed,
     );
-    if build.contains("-test-dev") {
-        sunrise_client::graphics::offer_frame_generation();
-    }
     sunrise_shaders::keep_translations(
         sunrise_level::logging::private_home()
             .join("cache")
@@ -74,12 +71,14 @@ pub(super) fn log_load_times(
     );
 }
 
-/// How a running pack draws, for the log of a test build (`keep_pack_translations`): its frame
-/// times, then its passes' times on the GPU, which are timed only for a moment. Once the pack
-/// has settled and again each minute.
+/// How the game draws, for the log of a test build (`keep_pack_translations`): its frame times,
+/// then its passes' times on the GPU, which are timed only for a moment. Once a pack (or none)
+/// has drawn for [`FRAME_LOG_START`] and again each minute of play.
 struct FrameLog {
-    pack: String,
-    since: std::time::Instant,
+    /// The pack that draws, if any.
+    pack: Option<String>,
+    /// How long its frames took in all. Time in menus doesn't count, so opening one only pauses.
+    played: std::time::Duration,
     /// Each frame's time, and what the CPU and the GPU took of it, in ms.
     frames: Vec<[f32; 3]>,
 }
@@ -88,9 +87,11 @@ static FRAME_LOG: std::sync::Mutex<Option<FrameLog>> = std::sync::Mutex::new(Non
 static TEST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static TIME_PASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Frames are counted for this long, then the passes timed until [`FRAME_LOG_END`].
-const FRAME_LOG_PASSES: std::time::Duration = std::time::Duration::from_secs(4);
-const FRAME_LOG_END: std::time::Duration = std::time::Duration::from_secs(7);
+/// Frames are counted from here (a pack's first ones load the world around) until
+/// [`FRAME_LOG_PASSES`], then the passes timed until [`FRAME_LOG_END`].
+const FRAME_LOG_START: std::time::Duration = std::time::Duration::from_secs(2);
+const FRAME_LOG_PASSES: std::time::Duration = std::time::Duration::from_secs(6);
+const FRAME_LOG_END: std::time::Duration = std::time::Duration::from_secs(8);
 const FRAME_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Whether the frame log wants the passes timed now.
@@ -98,9 +99,9 @@ pub(in crate::game) fn frame_log_times_passes() -> bool {
     TIME_PASSES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The frame just drawn, with `pack` running (`None`: no pack, or the world isn't settled).
-pub(in crate::game) fn log_pack_frame(
-    pack: Option<&str>,
+/// The frame just drawn, with its pack; `playing` is `None` in a menu.
+pub(in crate::game) fn log_frame(
+    playing: Option<Option<&str>>,
     frame: [f32; 3],
     renderer: &sunrise_client_render::gfx::Renderer,
 ) {
@@ -108,42 +109,37 @@ pub(in crate::game) fn log_pack_frame(
     if !TEST_BUILD.load(Ordering::Relaxed) {
         return;
     }
-    let mut slot = FRAME_LOG
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(pack) = pack else {
-        // A measurement cut short starts over; the pause after one goes on.
-        if slot
-            .as_ref()
-            .is_some_and(|l| l.since.elapsed() < FRAME_LOG_END)
-        {
-            *slot = None;
-        }
+    let Some(pack) = playing else {
         TIME_PASSES.store(false, Ordering::Relaxed);
         return;
     };
+    let mut slot = FRAME_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let log = match &mut *slot {
-        Some(log) if log.pack == pack && log.since.elapsed() < FRAME_LOG_EVERY => log,
+        Some(log) if log.pack.as_deref() == pack && log.played < FRAME_LOG_EVERY => log,
         other => other.insert(FrameLog {
-            pack: pack.to_owned(),
-            since: std::time::Instant::now(),
+            pack: pack.map(str::to_owned),
+            played: std::time::Duration::ZERO,
             frames: Vec::new(),
         }),
     };
-    let at = log.since.elapsed();
-    if at < FRAME_LOG_PASSES {
+    let before = log.played;
+    log.played += std::time::Duration::from_secs_f32(frame[0].max(0.0) / 1000.0);
+    if (FRAME_LOG_START..FRAME_LOG_PASSES).contains(&before) {
         log.frames.push(frame);
     }
-    let was = TIME_PASSES.swap(
-        (FRAME_LOG_PASSES..FRAME_LOG_END).contains(&at),
+    TIME_PASSES.store(
+        (FRAME_LOG_PASSES..FRAME_LOG_END).contains(&log.played),
         Ordering::Relaxed,
     );
-    if !(was && at >= FRAME_LOG_END) || log.frames.is_empty() {
+    if before >= FRAME_LOG_END || log.played < FRAME_LOG_END {
         return;
     }
+    let frames = std::mem::take(&mut log.frames);
     let sorted = |of: usize| {
         // The GPU's time is not read back for every frame.
-        let mut values: Vec<f32> = (log.frames.iter().map(|f| f[of]))
+        let mut values: Vec<f32> = (frames.iter().map(|f| f[of]))
             .filter(|v| *v > 0.0)
             .collect();
         values.sort_by(f32::total_cmp);
@@ -153,10 +149,11 @@ pub(in crate::game) fn log_pack_frame(
     let median = |sorted: &[f32]| sorted.get(sorted.len() / 2).copied().unwrap_or_default();
     let count = times.len();
     let total: f32 = times.iter().sum();
+    let fps = count as f32 * 1000.0 / total.max(0.001);
+    let pack = pack.unwrap_or("none");
     log::info!(
-        "shader pack {pack}: {:.1} FPS over {count} frames: median {:.1} ms, 99% within {:.1} ms; \
+        "shader pack {pack}: {fps:.1} FPS over {count} frames: median {:.1} ms, 99% within {:.1} ms; \
          median CPU {:.1} ms, GPU {:.1} ms",
-        count as f32 * 1000.0 / total.max(0.001),
         median(&times),
         times.get(count * 99 / 100).copied().unwrap_or_default(),
         median(&cpu),
