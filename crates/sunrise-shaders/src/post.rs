@@ -1256,6 +1256,7 @@ pub fn load_post(
         geometry: None,
         limits: inputs.interface_limits,
         indirect,
+        sources: timed_read(|| translations::Sources::open(pack, folder, macros)),
         post: &mut post,
     };
     for (group, base) in GROUPS {
@@ -1605,6 +1606,7 @@ pub fn load_post(
         [&inputs.terrain_geometry, &inputs.entity_geometry].map(Option::as_ref),
         &inputs.mod_programs,
     );
+    loader.sources.keep();
     translations::finish();
     post
 }
@@ -1838,6 +1840,8 @@ struct Loader<'a> {
     limits: naga::front::glsl::InterfaceLimits,
     /// `indirect.<pass>` values by pass, as `properties` holds them.
     indirect: std::collections::BTreeMap<&'a str, &'a str>,
+    /// Starling: the stage files read so far, and those an earlier load kept.
+    sources: translations::Sources,
     post: &'a mut Post,
 }
 
@@ -2050,7 +2054,9 @@ impl Loader<'_> {
     fn preprocess(&self, path: &str) -> Preprocessed {
         #[cfg(test)]
         tests::STAGES_READ.with_borrow_mut(|read| read.push(path.to_owned()));
-        let mut pp = timed_read(|| preprocess(self.pack, path, self.macros));
+        let mut pp = timed_read(|| {
+            (self.sources).stage(self.pack, path, || preprocess(self.pack, path, self.macros))
+        });
         if self.post.images.is_empty() || !pp.code().contains("image") {
             return pp;
         }

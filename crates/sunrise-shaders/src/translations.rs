@@ -12,6 +12,7 @@
 //! read back whole is translated again and replaced. New entries are written once the load is
 //! over, on a thread of their own ([`finish`]).
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -19,7 +20,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Preprocessed};
+use crate::{Error, Macros, Pack, Preprocessed};
 
 const TAG: &crate::moka::Tag = b"IRNG";
 /// A larger entry is neither kept nor read.
@@ -67,7 +68,7 @@ pub(crate) fn finish() {
             let (entries, held) = store.trim(MAX_FOLDER);
             let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
             log::info!(
-                "shader cache: {} of {count} new programs written ({:.2} MiB) in {} ms; \
+                "shader cache: {} of {count} new entries written ({:.2} MiB) in {} ms; \
                  it holds {entries} ({:.1} MiB)",
                 written.0,
                 mib(written.1),
@@ -75,6 +76,68 @@ pub(crate) fn finish() {
                 mib(held),
             );
         });
+}
+
+/// The stage files one load reads, as the preprocessor left them. Those of an archive are kept in
+/// an entry of their own, so that the next load of the pack in this dimension with the same
+/// options reads that one entry instead of unpacking and preprocessing them all.
+pub(crate) struct Sources {
+    /// The entry they are kept in, if any.
+    entry: Option<(&'static Store, String)>,
+    /// By the fallbacks in use (`Pack::fallen`) and the stage's path.
+    read: RefCell<BTreeMap<(String, String), Preprocessed>>,
+    new: Cell<bool>,
+}
+
+impl Sources {
+    pub fn open(pack: &Pack, folder: &str, macros: &Macros) -> Self {
+        Self::open_in(STORE.get(), pack, folder, macros)
+    }
+
+    fn open_in(store: Option<&'static Store>, pack: &Pack, folder: &str, macros: &Macros) -> Self {
+        let entry = store.and_then(|store| {
+            let (files, options) = (pack.fingerprint()?, pack.option_values());
+            Some((
+                store,
+                store.name("sources", &[], &(files, folder, options, macros)),
+            ))
+        });
+        let kept = (entry.as_ref()).and_then(|(store, name)| read(&store.folder.join(name)));
+        Self {
+            entry,
+            read: RefCell::new(kept.unwrap_or_default()),
+            new: Cell::new(false),
+        }
+    }
+
+    /// The stage file `path` of `pack`: read back, or as `preprocess` makes it.
+    pub fn stage(
+        &self,
+        pack: &Pack,
+        path: &str,
+        preprocess: impl FnOnce() -> Preprocessed,
+    ) -> Preprocessed {
+        let key = (pack.fallen(), path.to_owned());
+        if let Some(stage) = self.read.borrow().get(&key) {
+            crate::post::count_read_back();
+            return stage.clone();
+        }
+        let stage = preprocess();
+        self.read.borrow_mut().insert(key, stage.clone());
+        self.new.set(true);
+        stage
+    }
+
+    /// Keeps the stages with the load's programs ([`finish`]), when some were not kept yet.
+    pub fn keep(self) {
+        if let Some((store, name)) = self.entry
+            && self.new.get()
+            && let Ok(entry) = postcard::to_stdvec(&self.read.into_inner())
+            && entry.len() as u64 <= MAX_ENTRY
+        {
+            store.new_entries().insert(name, entry);
+        }
+    }
 }
 
 struct Store {
@@ -294,6 +357,44 @@ mod tests {
             )
             .1
         );
+    }
+
+    /// A load reads a pack's stages back while the pack, its options and its macros are the same.
+    #[test]
+    fn a_packs_stages_read_back_until_something_they_come_from_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store: &'static Store = Box::leak(Box::new(Store::new(dir.path().into(), "build")));
+        let pack = |red: &str| {
+            let source = format!("#define RED {red} // [0.5 1.0]\nfloat red = RED;\n");
+            let files = [("shaders/final.fsh", source)];
+            Pack::from_zip_bytes("p.zip", crate::pack::tests::zip(&files)).unwrap()
+        };
+        let macros = Macros::standard();
+        let read = |pack: &Pack, folder: &str, macros: &Macros| {
+            let sources = Sources::open_in(Some(store), pack, folder, macros);
+            let mut made = false;
+            let stage = sources.stage(pack, "final.fsh", || {
+                made = true;
+                crate::preprocess(pack, "final.fsh", macros)
+            });
+            sources.keep();
+            store.write(store.take_new());
+            (format!("{stage:?}"), made)
+        };
+        let (first, made) = read(&pack("0.5"), "", &macros);
+        assert!(made);
+        assert_eq!(read(&pack("0.5"), "", &macros), (first.clone(), false));
+
+        let (other, made) = read(&pack("1.0"), "", &macros);
+        assert!(made && other != first);
+        let chosen = BTreeMap::from([("RED".to_owned(), "1.0".to_owned())]);
+        let (option, made) = read(&pack("0.5").with_chosen(chosen), "", &macros);
+        assert!(made && option != first);
+        let mut more = macros.clone();
+        more.define("MORE", "1");
+        assert!(read(&pack("0.5"), "", &more).1);
+        assert!(read(&pack("0.5"), "world-1", &macros).1);
+        assert!(!read(&pack("0.5"), "", &macros).1);
     }
 
     #[test]

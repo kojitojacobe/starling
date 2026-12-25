@@ -144,6 +144,11 @@ impl Pack {
         self
     }
 
+    /// Starling: every option value its sources are read with.
+    pub(crate) fn option_values(&self) -> (&BTreeMap<String, String>, &crate::Values) {
+        (&self.chosen, &self.values)
+    }
+
     /// The option values chosen in [`Pack::with_chosen`], by name.
     pub(crate) fn chosen(&self) -> &BTreeMap<String, String> {
         &self.chosen
@@ -215,6 +220,21 @@ impl Pack {
     /// Starling: the profile a `.coffee` names for the GPU `gpu`, if any.
     pub fn variant_for(&self, gpu: &str) -> Option<&str> {
         self.coffee()?.variant_for(gpu)
+    }
+
+    /// Starling: what tells an archive's files from any others: their names, sizes and checksums, as
+    /// the archive lists them. A folder has none, since its files change under it.
+    pub(crate) fn fingerprint(&self) -> Option<String> {
+        match &self.files {
+            Files::Folder(_) => None,
+            Files::Coffee(coffee) => Some(coffee.fingerprint().to_owned()),
+            Files::Zip { archive, .. } => Some(fingerprint(&mut archive.clone())),
+        }
+    }
+
+    /// Starling: the fallbacks in use so far ([`Pack::fall_back`]), which change what files say.
+    pub(crate) fn fallen(&self) -> String {
+        self.coffee().map_or_else(String::new, Coffee::fallen)
     }
 
     /// Starling: puts the next fallback of the program `base` (`world-1/composite`) in its place,
@@ -333,6 +353,19 @@ impl Pack {
 }
 
 /// Whether `path` is named as a `.coffee` pack.
+/// Starling: see [`Pack::fingerprint`].
+pub(crate) fn fingerprint(archive: &mut ZipArchive<impl Read + io::Seek>) -> String {
+    let mut files = String::new();
+    for i in 0..archive.len() {
+        // An entry that doesn't open is no file for the pack either.
+        if let Ok(entry) = archive.by_index_raw(i) {
+            let name = entry.name().unwrap_or_default();
+            files += &format!("{name:?} {} {:08x}\n", entry.size(), entry.crc32());
+        }
+    }
+    files
+}
+
 fn is_coffee(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("coffee"))

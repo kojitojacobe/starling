@@ -13,12 +13,15 @@ pub(in crate::game) struct Making {
 
 /// Shader packs' translated programs are kept in the app's own files from now on, for the next load
 /// of each. `build` is the APK's version, whose commit tells one test build from another.
-/// Such a build also logs how packs draw (`log_pack_frame`).
+/// A test build also logs how packs draw (`log_pack_frame`) and offers frame generation.
 pub fn keep_pack_translations(build: &str) {
     TEST_BUILD.store(
         build.contains("-test-dev"),
         std::sync::atomic::Ordering::Relaxed,
     );
+    if build.contains("-test-dev") {
+        sunrise_client::graphics::offer_frame_generation();
+    }
     sunrise_shaders::keep_translations(
         sunrise_level::logging::private_home()
             .join("cache")
@@ -52,10 +55,11 @@ pub(super) fn log_load_times(
 ) {
     let rest = total.saturating_sub(times.read + times.translate);
     log::info!(
-        "shader pack {name}: programs loaded in {} ms: read {} ms, {} translations {} ms \
+        "shader pack {name}: programs loaded in {} ms: read {} ms ({} stages kept), {} translations {} ms \
          ({} kept), the rest {} ms",
         total.as_millis(),
         times.read.as_millis(),
+        times.read_back,
         times.translations,
         times.translate.as_millis(),
         times.kept,
@@ -85,8 +89,8 @@ static TEST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 static TIME_PASSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Frames are counted for this long, then the passes timed until [`FRAME_LOG_END`].
-const FRAME_LOG_PASSES: std::time::Duration = std::time::Duration::from_secs(8);
-const FRAME_LOG_END: std::time::Duration = std::time::Duration::from_secs(12);
+const FRAME_LOG_PASSES: std::time::Duration = std::time::Duration::from_secs(4);
+const FRAME_LOG_END: std::time::Duration = std::time::Duration::from_secs(7);
 const FRAME_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Whether the frame log wants the passes timed now.

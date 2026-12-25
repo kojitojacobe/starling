@@ -149,6 +149,9 @@ fn a_pack_with_a_wrong_file_is_refused_with_why() {
     assert!(one(&good[..good.len() / 2]).contains("a.material.moka"));
     assert!(refusal(&[("materials/a.material.moka", &good)]).contains("coffee.json"));
     assert!(refusal(&[manifest]).contains("no materials"));
+    let later = MANIFEST.replace(r#""format": 1,"#, r#""format": 1, "interface": 1000,"#);
+    let later = refusal(&[("coffee.json", later.as_bytes())]);
+    assert!(later.contains("newer Starling"));
     let outside = material(
         r#"{ "format": 1, "name": "a", "program": "final", "stages": { "compute": "../a.csh" } }"#,
         &[("../a.csh", "")],

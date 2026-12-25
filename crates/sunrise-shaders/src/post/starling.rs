@@ -40,6 +40,8 @@ pub(super) fn skip(post: &mut Post, name: &str, reasons: Vec<String>) {
 pub struct LoadTimes {
     /// Reading the stage files: includes, macros and options (`preprocess`).
     pub read: std::time::Duration,
+    /// Stage files read back as an earlier read left them, of this load or of one before.
+    pub read_back: u32,
     /// From that GLSL to naga's modules: translated, or read back when it was kept.
     pub translate: std::time::Duration,
     /// Translations made, refused ones and a program loaded for several draws included.
@@ -73,6 +75,11 @@ pub fn take_load_times() -> LoadTimes {
 /// Counts a translation that was read back.
 pub(crate) fn count_kept() {
     LOAD_TIMES.with_borrow_mut(|times| times.kept += 1);
+}
+
+/// Counts a stage file that was read back.
+pub(crate) fn count_read_back() {
+    LOAD_TIMES.with_borrow_mut(|times| times.read_back += 1);
 }
 
 /// `f`, its time counted as reading.

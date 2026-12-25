@@ -30,13 +30,13 @@ const MAX_DEPTH: usize = 10;
 pub(crate) const MAX_STAGE_BYTES: usize = 4 << 20;
 
 /// Where a line came from: an index into [`Preprocessed::files`] and a line number from 1.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Origin {
     pub file: usize,
     pub line: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Diagnostic {
     pub origin: Origin,
     pub message: String,
@@ -48,7 +48,7 @@ pub struct Diagnostic {
 /// diagnostic and warning points into [`Self::files`], whose first entry is the stage file
 /// even if it could not be read. [`Self::new`] and [`Self::from_source`] build a stage by hand;
 /// [`preprocess`] builds a pack's stage.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Preprocessed {
     code: String,
     lines: Vec<Origin>,

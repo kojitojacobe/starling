@@ -25,6 +25,14 @@ use crate::pack::MAX_FILE;
 /// All of a pack's files, unpacked.
 const MAX_PACK: u64 = 512 << 20;
 const MANIFEST: &str = "coffee.json";
+/// What the game gives a `.coffee` pack's programs (uniforms, attributes, buffers), as a number a
+/// change that breaks packs raises. A pack made for a later one is refused, with a message that
+/// says so, instead of drawing wrong.
+const INTERFACE: u32 = 1;
+
+fn first_interface() -> u32 {
+    1
+}
 const PROPERTIES: &str = "shaders.properties";
 const STAGES: [&str; 4] = ["vsh", "fsh", "gsh", "csh"];
 
@@ -35,6 +43,9 @@ struct Manifest {
     id: String,
     name: String,
     version: String,
+    /// The [`INTERFACE`] the pack was made for.
+    #[serde(default = "first_interface")]
+    interface: u32,
     #[serde(default)]
     authors: Vec<String>,
     /// What the pack's GLSL declares, checked against it as the pack is made (`moka.py`).
@@ -96,6 +107,7 @@ struct Render {
 /// An opened `.coffee`.
 pub struct Coffee {
     about: String,
+    fingerprint: String,
     variants: Vec<(String, Vec<String>)>,
     state: Mutex<State>,
 }
@@ -105,6 +117,8 @@ struct State {
     files: BTreeMap<String, Vec<u8>>,
     /// The materials of each program (`world-1/composite`): the one in use, then its fallbacks.
     programs: BTreeMap<String, VecDeque<Material>>,
+    /// The programs that gave way to a fallback, each with its material's name.
+    fallen: String,
 }
 
 impl Coffee {
@@ -112,6 +126,7 @@ impl Coffee {
     pub fn open(zip: impl Read + Seek) -> Result<Self, String> {
         let mut zip = ZipArchive::new(zip).map_err(|e| format!("not a readable zip: {e}"))?;
         let manifest = manifest(&mut zip)?;
+        let fingerprint = crate::pack::fingerprint(&mut zip);
         let mut files = BTreeMap::new();
         let mut materials = Vec::new();
         let mut held = 0;
@@ -164,13 +179,18 @@ impl Coffee {
             programs.len(),
             manifest.variants.len(),
         );
-        let mut state = State { files, programs };
+        let mut state = State {
+            files,
+            programs,
+            fallen: String::new(),
+        };
         let bases: Vec<String> = state.programs.keys().cloned().collect();
         for base in &bases {
             state.place(base);
         }
         Ok(Self {
             about,
+            fingerprint,
             variants: (manifest.variants.into_iter())
                 .map(|v| (v.name, v.gpu))
                 .collect(),
@@ -190,6 +210,14 @@ impl Coffee {
     /// The pack in a line, for the log.
     pub fn about(&self) -> &str {
         &self.about
+    }
+
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    pub fn fallen(&self) -> String {
+        self.state().fallen.clone()
     }
 
     /// The first variant that names the GPU `gpu`.
@@ -259,6 +287,7 @@ impl State {
         let name = materials.front()?.name.clone();
         self.take_out(base);
         self.place(base);
+        self.fallen += &format!("{base} {name}\n");
         Some(name)
     }
 
@@ -302,6 +331,12 @@ fn manifest(zip: &mut ZipArchive<impl Read + Seek>) -> Result<Manifest, String> 
         return Err(format!(
             "{MANIFEST}: format {} is not known here",
             manifest.format
+        ));
+    }
+    if manifest.interface > INTERFACE {
+        return Err(format!(
+            "it was made for a newer Starling (interface {}, here {INTERFACE})",
+            manifest.interface
         ));
     }
     Ok(manifest)
